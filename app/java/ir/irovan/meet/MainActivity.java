@@ -84,6 +84,12 @@ public class MainActivity extends Activity {
     boolean ticking;
     Runnable barHide; // auto-dismisses the small offline banner after a few seconds
 
+    // Google sign-in: the OAuth page runs in the SYSTEM browser (Google blocks
+    // OAuth inside WebViews). The server redirects back to irovan://auth?t=<token>,
+    // we store the token here and inject it into the WebView once home has loaded.
+    String pendingToken;
+    boolean tokenInjected;
+
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -109,6 +115,34 @@ public class MainActivity extends Activity {
         web.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
         web.setBackgroundColor(0xFF0F172A);
         web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, String url) {
+                if (url != null) {
+                    // the OAuth return deep link from the system browser
+                    if (url.startsWith("irovan://")) { handleGoogleReturn(url); return true; }
+                    Uri u = Uri.parse(url);
+                    String h = u.getHost() == null ? "" : u.getHost().toLowerCase();
+                    // Google blocks OAuth inside WebViews ("disallowed user agent") —
+                    // hand the sign-in pages to the system browser
+                    if (h.equals("accounts.google.com") || h.endsWith(".accounts.google.com")
+                            || h.equals("accounts.youtube.com")) {
+                        openInBrowser(url);
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            @Override
+            public void onPageFinished(WebView v, String u) {
+                // inject the Google sign-in token into the app's local storage
+                if (pendingToken != null && !tokenInjected && u != null && u.startsWith("https://irovanai.cv")) {
+                    tokenInjected = true;
+                    v.evaluateJavascript("try{localStorage.setItem('irovan_token','" + pendingToken + "');location.reload();}catch(e){}", null);
+                    pendingToken = null;
+                }
+            }
+
             @Override
             public void onReceivedError(WebView v, WebResourceRequest rq, WebResourceError er) {
                 // main page could not load (no cache available) -> show the
@@ -147,13 +181,23 @@ public class MainActivity extends Activity {
         if (!isOnline()) applyOfflineMode(); // cache mode BEFORE the first load
 
         String url = getIntent() != null ? getIntent().getStringExtra(EXTRA_URL) : null;
-        web.loadUrl(url != null && url.startsWith("http") ? url : URL_HOME);
+        Uri dd = getIntent() != null ? getIntent().getData() : null;
+        if (dd != null && "irovan".equals(dd.getScheme())) {
+            handleGoogleReturn(dd.toString()); // Google sign-in return
+        } else {
+            web.loadUrl(url != null && url.startsWith("http") ? url : URL_HOME);
+        }
     }
 
     @Override
     protected void onNewIntent(Intent it) {
         super.onNewIntent(it);
         if (it == null) return;
+        Uri dd = it.getData();
+        if (dd != null && "irovan".equals(dd.getScheme())) {
+            handleGoogleReturn(dd.toString());
+            return;
+        }
         String url = it.getStringExtra(EXTRA_URL);
         if (url != null && url.startsWith("http")) {
             IncomingCallActivity.dismissRinging();
@@ -171,6 +215,33 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         inst = null;
         super.onDestroy();
+    }
+
+    void handleGoogleReturn(String linkUrl) {
+        // irovan://auth?t=<session token> — store the token and reload the home
+        // page; onPageFinished then writes it into localStorage and refreshes
+        try {
+            Uri u = Uri.parse(linkUrl);
+            String t = u.getQueryParameter("t");
+            if (t == null || t.isEmpty()) {
+                String f = u.getFragment();
+                if (f != null && f.startsWith("t=")) t = f.substring(2);
+            }
+            if (t == null || t.isEmpty()) return;
+            pendingToken = t;
+            tokenInjected = false;
+            web.loadUrl(URL_HOME);
+        } catch (Exception e) {}
+    }
+
+    void openInBrowser(String linkUrl) {
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(linkUrl));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            MainActivity.this.startActivity(i);
+        } catch (Exception e) {
+            try { web.loadUrl(linkUrl); } catch (Exception e2) {}
+        }
     }
 
     void registerTelecom() {
