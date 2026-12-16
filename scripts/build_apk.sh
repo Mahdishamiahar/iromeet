@@ -39,7 +39,8 @@ java -jar "$ECJ" -nowarn \
   java/ir/irovan/meet/MeetingService.java \
   java/ir/irovan/meet/IncomingCallActivity.java \
   java/ir/irovan/meet/CallService.java \
-  java/ir/irovan/meet/CallLogger.java
+  java/ir/irovan/meet/CallLogger.java \
+  java/ir/irovan/meet/CallContacts.java
 [ -f classes/ir/irovan/meet/MainActivity.class ] || { echo "JAVAC FAILED"; exit 1; }
 
 echo "== d8 (dex, minApi 24) =="

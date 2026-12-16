@@ -11,6 +11,10 @@ import android.content.DialogInterface;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.drawable.GradientDrawable;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.provider.CallLog;
 import android.provider.Settings;
@@ -26,9 +30,19 @@ import android.telecom.TelecomManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import java.util.ArrayList;
@@ -57,6 +71,14 @@ public class MainActivity extends Activity {
     long callLogReqAt; // to detect whether the OS actually showed the permission dialog
     static int callLogTries;
 
+    // offline support: cached pages keep working without internet, plus a
+    // banner / card telling the user to turn the internet back on
+    ConnectivityManager cm;
+    FrameLayout root;
+    LinearLayout offlineCard;
+    LinearLayout offlineBar;
+    boolean offlineShown;
+
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -71,7 +93,22 @@ public class MainActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
-        web.setWebViewClient(new WebViewClient());
+        web.setBackgroundColor(0xFF0F172A);
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onReceivedError(WebView v, WebResourceRequest rq, WebResourceError er) {
+                // main page could not load (no cache available) -> show the
+                // "turn the internet on" card
+                if (rq != null && rq.isForMainFrame()) {
+                    ui.postDelayed(new Runnable() { public void run() {
+                        if (!isOnline() && offlineCard != null) {
+                            offlineCard.setVisibility(View.VISIBLE);
+                            web.setVisibility(View.INVISIBLE);
+                        }
+                    }}, 500);
+                }
+            }
+        });
         web.setWebChromeClient(new WebChromeClient() {
             @Override
             public void onPermissionRequest(final PermissionRequest req) {
@@ -91,7 +128,9 @@ public class MainActivity extends Activity {
             }
         });
         web.addJavascriptInterface(new Bridge(), "AndroidIromeet");
-        setContentView(web);
+        buildUi();
+        registerNet();
+        if (!isOnline()) applyOfflineMode(); // cache mode BEFORE the first load
 
         String url = getIntent() != null ? getIntent().getStringExtra(EXTRA_URL) : null;
         web.loadUrl(url != null && url.startsWith("http") ? url : URL_HOME);
@@ -137,7 +176,9 @@ public class MainActivity extends Activity {
     }
 
     void requestNeededPerms() {
-        String[] want = new String[]{ Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO };
+        String[] want = new String[]{
+                Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO,
+                Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS };
         ArrayList<String> need = new ArrayList<String>();
         for (String p : want) if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) need.add(p);
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
@@ -220,6 +261,141 @@ public class MainActivity extends Activity {
         return new Notification.Builder(c).setPriority(Notification.PRIORITY_HIGH);
     }
 
+    // ---- offline / connectivity ---------------------------------------------
+
+    int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+
+    // WebView inside a FrameLayout with:
+    //  - a red banner at the bottom when the internet is off (cached pages
+    //    still load and work underneath)
+    //  - a centered card with a retry button when even the cache is empty
+    void buildUi() {
+        root = new FrameLayout(this);
+        root.addView(web, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        offlineBar = new LinearLayout(this);
+        offlineBar.setOrientation(LinearLayout.HORIZONTAL);
+        offlineBar.setGravity(Gravity.CENTER);
+        GradientDrawable barBg = new GradientDrawable();
+        barBg.setColor(0xF2DC2626);
+        barBg.setCornerRadii(new float[]{ dp(14), dp(14), dp(14), dp(14), 0, 0, 0, 0 });
+        offlineBar.setBackground(barBg);
+        TextView bt = new TextView(this);
+        bt.setText("اینترنت قطع است — لطفاً وای‌فای یا اینترنت موبایل را روشن کنید");
+        bt.setTextColor(0xFFFFFFFF);
+        bt.setTextSize(14);
+        bt.setPadding(dp(10), dp(10), dp(10), dp(10));
+        offlineBar.addView(bt);
+        offlineBar.setVisibility(View.GONE);
+        root.addView(offlineBar, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+
+        offlineCard = new LinearLayout(this);
+        offlineCard.setOrientation(LinearLayout.VERTICAL);
+        offlineCard.setGravity(Gravity.CENTER);
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setColor(0xF60F172A);
+        cardBg.setCornerRadius(dp(24));
+        offlineCard.setBackground(cardBg);
+        offlineCard.setPadding(dp(28), dp(28), dp(28), dp(28));
+
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.mipmap.ic_launcher);
+        offlineCard.addView(logo, new LinearLayout.LayoutParams(dp(72), dp(72)));
+
+        TextView t1 = new TextView(this);
+        t1.setText("اینترنت وصل نیست");
+        t1.setTextColor(0xFFFFFFFF);
+        t1.setTextSize(19);
+        t1.setTypeface(null, android.graphics.Typeface.BOLD);
+        t1.setPadding(0, dp(16), 0, dp(6));
+        offlineCard.addView(t1);
+
+        TextView t2 = new TextView(this);
+        t2.setText("برای استفاده از iromeet لطفاً وای‌فای یا اینترنت موبایل را روشن کنید.");
+        t2.setTextColor(0xFFCBD5E1);
+        t2.setTextSize(14);
+        t2.setGravity(Gravity.CENTER);
+        offlineCard.addView(t2);
+
+        Button retry = new Button(this);
+        retry.setText("تلاش دوباره");
+        retry.setTextColor(0xFFFFFFFF);
+        retry.setTextSize(15);
+        retry.setAllCaps(false);
+        GradientDrawable rb = new GradientDrawable();
+        rb.setColor(0xFF2563EB);
+        rb.setCornerRadius(dp(14));
+        retry.setBackground(rb);
+        retry.setPadding(dp(24), dp(2), dp(24), dp(2));
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rp.topMargin = dp(18);
+        retry.setLayoutParams(rp);
+        retry.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { onRetry(); } });
+        offlineCard.addView(retry);
+
+        offlineCard.setVisibility(View.GONE);
+        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        cp.leftMargin = dp(24);
+        cp.rightMargin = dp(24);
+        root.addView(offlineCard, cp);
+
+        setContentView(root);
+    }
+
+    boolean isOnline() {
+        try {
+            Network n = cm.getActiveNetwork();
+            NetworkCapabilities c = cm.getNetworkCapabilities(n);
+            return c != null
+                    && c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    && c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+        } catch (Exception e) { return false; }
+    }
+
+    // internet dropped: keep serving CACHED pages and show the banner
+    void applyOfflineMode() {
+        offlineShown = true;
+        try { web.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK); } catch (Exception e) {}
+        if (offlineBar != null) offlineBar.setVisibility(View.VISIBLE);
+    }
+
+    void onNetLost() { if (!offlineShown) applyOfflineMode(); }
+
+    void onNetBack() {
+        if (!offlineShown || !isOnline()) return;
+        offlineShown = false;
+        try { web.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT); } catch (Exception e) {}
+        offlineBar.setVisibility(View.GONE);
+        offlineCard.setVisibility(View.GONE);
+        web.setVisibility(View.VISIBLE);
+        try { web.reload(); } catch (Exception e) {}
+        Toast.makeText(this, "اینترنت وصل شد", Toast.LENGTH_SHORT).show();
+    }
+
+    void onRetry() {
+        if (isOnline()) { onNetBack(); return; }
+        Toast.makeText(this, "هنوز اینترنت وصل نیست — لطفاً اول اینترنت را روشن کنید", Toast.LENGTH_LONG).show();
+    }
+
+    void registerNet() {
+        cm = getSystemService(ConnectivityManager.class);
+        try {
+            cm.registerDefaultNetworkCallback(new ConnectivityManager.NetworkCallback() {
+                @Override public void onAvailable(Network n) {
+                    // small delay so the new network is actually usable
+                    ui.postDelayed(new Runnable() { public void run() { onNetBack(); } }, 500);
+                }
+                @Override public void onLost(Network n) {
+                    ui.post(new Runnable() { public void run() { onNetLost(); } });
+                }
+            });
+        } catch (Exception e) {}
+    }
+
     class Bridge {
 
         @JavascriptInterface
@@ -247,6 +423,13 @@ public class MainActivity extends Activity {
             // the dialer show the iromeet app icon + "iromeet video call"
             String label = CallLogger.toNonDialable(t);
             String number = label;
+            // rows the SYSTEM logged itself for meetings that never got a proper
+            // stop (app killed) only show "iromeet" + a SMS button — clean them
+            try { CallLogger.deleteOtherRows(MainActivity.this, IR_NUMBER, logStart - 3600000L, 0); } catch (Exception e) {}
+            // mirror the meeting into Contacts with the iromeet LOGO as the
+            // contact photo — this is what makes the dialer show the app icon
+            // on the call-log entry, exactly like Google Meet entries
+            try { CallContacts.mirror(MainActivity.this, label); } catch (Exception e) {}
             // telecom route (native call integration). NOTE: only for a plain
             // outgoing meeting — when this meeting was opened by answering an
             // incoming call, that telecom call is already active and opening
