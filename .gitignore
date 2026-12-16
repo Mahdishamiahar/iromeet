@@ -1,0 +1,9 @@
+.DS_Store
+*.apk
+*.dex
+build/
+classes/
+gen/
+dexout/
+*.keystore
+*.jks
