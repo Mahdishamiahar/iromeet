@@ -35,15 +35,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
 
-import org.json.JSONObject;
-
 import java.util.ArrayList;
-import java.util.Arrays;
-
-import ir.myket.billingclient.IabHelper;
-import ir.myket.billingclient.util.Inventory;
-import ir.myket.billingclient.util.IabResult;
-import ir.myket.billingclient.util.Purchase;
 
 public class MainActivity extends Activity {
 
@@ -69,15 +61,6 @@ public class MainActivity extends Activity {
     static boolean askedCallLog;
     long callLogReqAt; // to detect whether the OS actually showed the permission dialog
     static int callLogTries;
-
-    // ===== Myket in-app billing (official billing client SDK 2.3) =====
-    // the developer-panel "public key" is an opaque id, NOT an RSA base64 blob:
-    // our ir.myket.billingclient.util.Security override skips the local check and
-    // every purchase is verified server-side (worker /api/premium/native)
-    static final String MYKET_PUBLIC_KEY = "74ff8063-277e-4a1e-9145-a0135e08615a";
-    IabHelper mHelper;
-    String pendingSku;
-    Purchase pendingPurchase;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -139,109 +122,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         inst = null;
-        try { if (mHelper != null) { mHelper.dispose(); mHelper = null; } } catch (Exception e) {}
         super.onDestroy();
-    }
-
-    // ==================== Myket billing (native purchase flow) ====================
-    void jsCall(final String js) {
-        ui.post(new Runnable() { public void run() {
-            try { if (web != null) web.evaluateJavascript(js, null); } catch (Exception e) {}
-        }});
-    }
-
-    void jsMyketResult(boolean ok, String msg, boolean setupFailed, String sku, String data, String sig, String token) {
-        try {
-            JSONObject o = new JSONObject();
-            o.put("ok", ok);
-            o.put("msg", msg == null ? "" : msg);
-            o.put("setupFailed", setupFailed);
-            o.put("sku", sku == null ? "" : sku);
-            o.put("data", data == null ? "" : data);
-            o.put("sig", sig == null ? "" : sig);
-            o.put("token", token == null ? "" : token);
-            jsCall("try{if(window.myketResult)window.myketResult(" + o.toString() + ")}catch(e){}");
-        } catch (Exception e) {}
-    }
-
-    void buyMyket(final String sku) {
-        pendingSku = sku;
-        try {
-            if (mHelper == null) {
-                mHelper = new IabHelper(this, MYKET_PUBLIC_KEY);
-                mHelper.enableDebugLogging(false, "MyketBilling");
-            }
-            mHelper.startSetup(new IabHelper.OnIabSetupFinishedListener() {
-                public void onIabSetupFinished(final IabResult result) {
-                    ui.post(new Runnable() { public void run() {
-                        if (!result.isSuccess()) {
-                            // no Myket app / no Chrome / no billing service:
-                            // the JS side falls back to the Myket web-payment link
-                            jsMyketResult(false, "setup", true, sku, "", "", "");
-                            return;
-                        }
-                        try {
-                            mHelper.launchPurchaseFlow(MainActivity.this, sku,
-                                new IabHelper.OnIabPurchaseFinishedListener() {
-                                    public void onIabPurchaseFinished(IabResult res, Purchase purchase) {
-                                        if (res.isFailure() || purchase == null) {
-                                            // response 7 = already owned (not consumed yet):
-                                            // deliver the owned purchase for server verification
-                                            if (res.getResponse() == 7) { deliverOwned(sku); return; }
-                                            jsMyketResult(false, res.getMessage(), false, sku, "", "", "");
-                                            return;
-                                        }
-                                        deliverPurchase(purchase);
-                                    }
-                                }, "uid=app");
-                        } catch (Exception e) {
-                            jsMyketResult(false, "setup", true, sku, "", "", "");
-                        }
-                    }});
-                }
-            });
-        } catch (Exception e) {
-            jsMyketResult(false, "setup", true, sku, "", "", "");
-        }
-    }
-
-    void deliverOwned(final String sku) {
-        try {
-            mHelper.queryInventoryAsync(true, Arrays.asList(sku), new IabHelper.QueryInventoryFinishedListener() {
-                public void onQueryInventoryFinished(IabResult result, Inventory inv) {
-                    try {
-                        if (result.isFailure() || inv == null) { jsMyketResult(false, result.getMessage(), false, sku, "", "", ""); return; }
-                        Purchase p = inv.getPurchase(sku);
-                        if (p != null) deliverPurchase(p);
-                        else jsMyketResult(false, "owned_missing", false, sku, "", "", "");
-                    } catch (Exception e) {
-                        jsMyketResult(false, "owned_err", false, sku, "", "", "");
-                    }
-                }
-            });
-        } catch (Exception e) {
-            jsMyketResult(false, "owned_err", false, sku, "", "", "");
-        }
-    }
-
-    void deliverPurchase(final Purchase purchase) {
-        pendingPurchase = purchase;
-        jsMyketResult(true, "", false, purchase.getSku(), purchase.getOriginalJson(), purchase.getSignature(), purchase.getToken());
-    }
-
-    // called by the web layer AFTER the server has verified the purchase and
-    // activated the subscription; consuming lets the user buy again next period
-    void consumePending(final String token) {
-        try {
-            if (mHelper == null) return;
-            final Purchase p = pendingPurchase;
-            if (p == null || token == null || !token.equals(p.getToken())) return;
-            mHelper.consumeAsync(p, new IabHelper.OnConsumeFinishedListener() {
-                public void onConsumeFinished(Purchase purchase, IabResult result) {
-                    try { if (result.isSuccess()) pendingPurchase = null; } catch (Exception e) {}
-                }
-            });
-        } catch (Exception e) {}
     }
 
     void registerTelecom() {
@@ -569,8 +450,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void openInApp(final String url) {
             ui.post(new Runnable() { public void run() {
-                // web-payment fallback INSIDE the app: load the Myket payment
-                // page in the same WebView so the user never leaves iromeet
+                // load a link INSIDE the app instead of leaving iromeet
                 try { web.loadUrl(url); } catch (Exception e) {
                     try { openExternal(url); } catch (Exception e2) {}
                 }
@@ -580,8 +460,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void openExternal(final String url) {
             ui.post(new Runnable() { public void run() {
-                // open the Myket payment page in the system browser (keeps the
-                // user's Myket login session, safer than paying inside the WebView)
+                // open a link in the system browser
                 try {
                     Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
                     i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -590,17 +469,6 @@ public class MainActivity extends Activity {
                     try { web.loadUrl(url); } catch (Exception e2) {}
                 }
             }});
-        }
-
-        @JavascriptInterface
-        public void buyPlan(final String sku) {
-            // native Myket billing client SDK purchase flow
-            ui.post(new Runnable() { public void run() { buyMyket(sku); }});
-        }
-
-        @JavascriptInterface
-        public void consumePlan(final String token) {
-            ui.post(new Runnable() { public void run() { consumePending(token); }});
         }
 
         @JavascriptInterface
