@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="ir.irovan.meet"
-    android:versionCode="10"
-    android:versionName="1.9">
+    android:versionCode="11"
+    android:versionName="2.0">
 
   <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34"/>
 
@@ -21,6 +21,17 @@
   <uses-permission android:name="android.permission.MANAGE_OWN_CALLS"/>
   <uses-permission android:name="android.permission.READ_CALL_LOG"/>
   <uses-permission android:name="android.permission.WRITE_CALL_LOG"/>
+
+  <!-- Myket in-app billing (official billing client SDK 2.3) -->
+  <uses-permission android:name="ir.mservices.market.BILLING"/>
+
+  <queries>
+    <package android:name="ir.mservices.market"/>
+    <package android:name="com.android.chrome"/>
+    <intent>
+      <action android:name="ir.mservices.market.InAppBillingService.BIND"/>
+    </intent>
+  </queries>
 
   <uses-feature android:name="android.hardware.camera" android:required="false"/>
 
@@ -64,5 +75,43 @@
         <action android:name="android.telecom.ConnectionService"/>
       </intent-filter>
     </service>
+
+    <!-- ============ Myket billing client SDK components (placeholders resolved) ============ -->
+    <activity
+        android:name="ir.myket.billingclient.util.ProxyBillingActivity"
+        android:exported="true"
+        android:theme="@style/Theme.Transparent"/>
+
+    <activity
+        android:name="ir.myket.billingclient.web.activities.CustomTabLauncherActivity"
+        android:exported="false"
+        android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
+
+    <activity
+        android:name="ir.myket.billingclient.web.activities.PaymentCallbackActivity"
+        android:exported="true"
+        android:theme="@android:style/Theme.Translucent.NoTitleBar">
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <category android:name="android.intent.category.BROWSABLE"/>
+        <data android:scheme="myket-sdk" android:host="ir.irovan.meet" android:path="/payment-callback"/>
+      </intent-filter>
+    </activity>
+
+    <meta-data android:name="market_id" android:value="ir.mservices.market"/>
+    <meta-data android:name="market_bind_address" android:value="ir.mservices.market.InAppBillingService.BIND"/>
+    <meta-data android:name="sdk_version" android:value="203"/>
+
+    <receiver android:name="ir.myket.billingclient.util.IABReceiver" android:exported="true">
+      <intent-filter>
+        <action android:name="ir.mservices.market.ping"/>
+        <action android:name="ir.mservices.market.purchase"/>
+        <action android:name="ir.mservices.market.getPurchase"/>
+        <action android:name="ir.mservices.market.billingSupport"/>
+        <action android:name="ir.mservices.market.skuDetail"/>
+        <action android:name="ir.mservices.market.consume"/>
+      </intent-filter>
+    </receiver>
   </application>
 </manifest>

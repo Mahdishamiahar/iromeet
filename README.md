@@ -9,16 +9,31 @@
 ## ساختار مخزن
 
 ```
-app/AndroidManifest.xml            مانیفست برنامه (اجازه‌ها، سرویس‌ها، Telecom)
+app/AndroidManifest.xml            مانیفست برنامه (اجازه‌ها، سرویس‌ها، Telecom، اجزای SDK مایکت)
 app/java/ir/irovan/meet/           سورس جاوا
-  MainActivity.java                WebView اصلی + پل JavaScript + ثبت CallLog + مجوزها
+  MainActivity.java                WebView اصلی + پل JavaScript + ثبت CallLog + خرید نیتیو مایکت
   CallService.java                 اتصال Telecom (ConnectionService)
   IncomingCallActivity.java        صفحه‌ی تماس ورودی تمام‌صفحه
   MeetingService.java              سرویس پیش‌زمینه‌ی جلسه (mic/camera)
   CallLogger.java                  نوشتن/به‌روزرسانی رکورد تماس در CallLog
+app/java/ir/myket/billingclient/util/Security.java
+                                   جایگزین امن کلاس Security در SDK مایکت (توضیح پایین‌تر)
 app/res/                           آیکون‌های لانچر
 scripts/build_apk.sh               اسکریپت ساخت APK بدون Gradle
+scripts/fetch_myket_sdk.sh         دانلود SDK مایکت + وابستگی‌ها و ساخت classes-patched.jar
 ```
+
+## خرید درون‌برنامه‌ای نیتیو در APK (Myket Billing Client SDK 2.3)
+
+برنامه از کتابخانه‌ی رسمی `ir.myket:billing:2.3` (از مخزن `maven.myket.ir`) استفاده می‌کند:
+
+1. `MainActivity` یک `IabHelper` با کلید عمومی پنل می‌سازد و `startSetup` می‌زند (سه کانال: IPC/AIDL، Broadcast و در نبود برنامه‌ی مایکت، پرداخت تحت وب با Chrome Custom Tabs).
+2. با `AndroidIromeet.buyPlan(sku)` از سمت صفحه‌ی اشتراک، `launchPurchaseFlow` اجرا می‌شود (پاسخ «از قبل خریداری‌شده» هم پشتیبانی می‌شود).
+3. نتیجه‌ی خرید از طریق `window.myketResult(...)` به لایه‌ی وب برگردانده می‌شود؛ وب آن را به `POST /api/premium/native` می‌فرستد و سرور با API صحت‌سنجی مایکت (`purchaseState=0`) خرید را تأیید و اشتراک را فعال می‌کند.
+4. پس از تأیید سرور، `consumePlan(token)` محصول را مصرف می‌کند تا خرید دوره‌ی بعدی ممکن باشد. سرور هم محصول را با API مصرف می‌کند (ضد خرید تکراری با توکن).
+5. اگر تنظیم نیتیو روی دستگاه ممکن نشد (بدون مایکت/کروم)، خودکار به لینک پرداخت وب مایکت برمی‌گردیم — همان جریان Web Application.
+
+نکته‌ی `Security`: کلید عمومی پنل یک شناسه‌ی opaque است نه کلید RSA/DER، پس کلاس `Security` پیش‌فرض SDK هنگام Base64-decode کرش می‌کند. در این پروژه `classes-patched.jar` بدون `Security.class` ساخته می‌شود (`fetch_myket_sdk.sh`) و نسخه‌ی امن خودمان جای آن می‌نشیند؛ تأیید واقعی خرید همیشه سمت سرور با API مایکت انجام می‌شود.
 
 ## ساخت APK بدون Gradle
 
