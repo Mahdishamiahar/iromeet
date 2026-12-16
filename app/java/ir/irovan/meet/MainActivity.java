@@ -77,7 +77,11 @@ public class MainActivity extends Activity {
     FrameLayout root;
     LinearLayout offlineCard;
     LinearLayout offlineBar;
+    LinearLayout vpnBar;
     boolean offlineShown;
+    boolean vpnShown;
+    Runnable netTicker;
+    boolean ticking;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -288,7 +292,31 @@ public class MainActivity extends Activity {
         bt.setPadding(dp(10), dp(10), dp(10), dp(10));
         offlineBar.addView(bt);
         offlineBar.setVisibility(View.GONE);
-        root.addView(offlineBar, new FrameLayout.LayoutParams(
+
+        // orange banner shown while a VPN is active — it can disturb the call
+        vpnBar = new LinearLayout(this);
+        vpnBar.setOrientation(LinearLayout.HORIZONTAL);
+        vpnBar.setGravity(Gravity.CENTER);
+        GradientDrawable vpnBg = new GradientDrawable();
+        vpnBg.setColor(0xF2F59E0B);
+        vpnBg.setCornerRadii(new float[]{ dp(14), dp(14), dp(14), dp(14), 0, 0, 0, 0 });
+        vpnBar.setBackground(vpnBg);
+        TextView vt = new TextView(this);
+        vt.setText("VPN روشن است — ممکنه باعث اختلال در تماس یا کندی سرعت بشه؛ بهتره خاموشش کنی");
+        vt.setTextColor(0xFF111827);
+        vt.setTextSize(13);
+        vt.setPadding(dp(10), dp(10), dp(10), dp(10));
+        vpnBar.addView(vt);
+        vpnBar.setVisibility(View.GONE);
+
+        // both banners stacked at the bottom of the screen
+        LinearLayout bottom = new LinearLayout(this);
+        bottom.setOrientation(LinearLayout.VERTICAL);
+        bottom.addView(vpnBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        bottom.addView(offlineBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(bottom, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
 
         offlineCard = new LinearLayout(this);
@@ -363,22 +391,50 @@ public class MainActivity extends Activity {
         if (offlineBar != null) offlineBar.setVisibility(View.VISIBLE);
     }
 
-    void onNetLost() { if (!offlineShown) applyOfflineMode(); }
+    void onNetLost() { checkNet(); }
 
-    void onNetBack() {
-        if (!offlineShown || !isOnline()) return;
-        offlineShown = false;
-        try { web.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT); } catch (Exception e) {}
-        offlineBar.setVisibility(View.GONE);
-        offlineCard.setVisibility(View.GONE);
-        web.setVisibility(View.VISIBLE);
-        try { web.reload(); } catch (Exception e) {}
-        Toast.makeText(this, "اینترنت وصل شد", Toast.LENGTH_SHORT).show();
+    // ONE place that keeps the UI in sync with the real network state.
+    // called from the network callback AND from a 1-second ticker, so the
+    // banners appear / disappear the very moment connectivity changes
+    void checkNet() {
+        if (isFinishing() || cm == null || offlineBar == null) return;
+        if (isOnline()) {
+            if (offlineShown) {
+                // back online: kill the banners INSTANTLY, then refresh the page
+                offlineShown = false;
+                try { web.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT); } catch (Exception e) {}
+                offlineBar.setVisibility(View.GONE);
+                offlineCard.setVisibility(View.GONE);
+                web.setVisibility(View.VISIBLE);
+                try { web.reload(); } catch (Exception e) {}
+                Toast.makeText(this, "اینترنت وصل شد", Toast.LENGTH_SHORT).show();
+            }
+        } else if (!offlineShown) {
+            applyOfflineMode();
+        }
+        boolean vpn = isVpnActive();
+        if (vpn != vpnShown) {
+            vpnShown = vpn;
+            vpnBar.setVisibility(vpn ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    // is any VPN network up right now?
+    boolean isVpnActive() {
+        try {
+            for (Network n : cm.getAllNetworks()) {
+                NetworkCapabilities c = cm.getNetworkCapabilities(n);
+                if (c != null && c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return true;
+            }
+        } catch (Exception e) {}
+        return false;
     }
 
     void onRetry() {
-        if (isOnline()) { onNetBack(); return; }
-        Toast.makeText(this, "هنوز اینترنت وصل نیست — لطفاً اول اینترنت را روشن کنید", Toast.LENGTH_LONG).show();
+        checkNet();
+        if (offlineShown || !isOnline()) {
+            Toast.makeText(this, "هنوز اینترنت وصل نیست — لطفاً اول اینترنت را روشن کنید", Toast.LENGTH_LONG).show();
+        }
     }
 
     void registerNet() {
@@ -386,14 +442,36 @@ public class MainActivity extends Activity {
         try {
             cm.registerDefaultNetworkCallback(new ConnectivityManager.NetworkCallback() {
                 @Override public void onAvailable(Network n) {
-                    // small delay so the new network is actually usable
-                    ui.postDelayed(new Runnable() { public void run() { onNetBack(); } }, 500);
+                    ui.post(new Runnable() { public void run() { checkNet(); } });
+                }
+                @Override public void onCapabilitiesChanged(Network n, NetworkCapabilities c) {
+                    ui.post(new Runnable() { public void run() { checkNet(); } });
                 }
                 @Override public void onLost(Network n) {
-                    ui.post(new Runnable() { public void run() { onNetLost(); } });
+                    ui.post(new Runnable() { public void run() { checkNet(); } });
                 }
             });
         } catch (Exception e) {}
+    }
+
+    // safety net: even if the OS callbacks are late, a 1-second check while
+    // the app is open keeps the banners in sync (VPN on/off, internet on/off)
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (netTicker == null) netTicker = new Runnable() { public void run() {
+            if (!ticking) return;
+            try { checkNet(); } catch (Exception e) {}
+            ui.postDelayed(this, 1000);
+        }};
+        ticking = true;
+        ui.post(netTicker);
+    }
+
+    @Override
+    protected void onPause() {
+        ticking = false;
+        super.onPause();
     }
 
     class Bridge {
