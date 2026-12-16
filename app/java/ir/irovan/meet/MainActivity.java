@@ -125,10 +125,12 @@ public class MainActivity extends Activity {
         try {
             TelecomManager tm = getSystemService(TelecomManager.class);
             callHandle = new PhoneAccountHandle(new ComponentName(this, CallService.class), "iromeet");
-            PhoneAccount pa = new PhoneAccount.Builder(callHandle, "iromeet")
-                    .setCapabilities(PhoneAccount.CAPABILITY_SELF_MANAGED)
+            // label = what the dialer shows as the SUBTITLE of our call-log
+            // entries (Google Meet shows "Meet video call" exactly like this)
+            PhoneAccount pa = new PhoneAccount.Builder(callHandle, "iromeet video call")
+                    .setCapabilities(PhoneAccount.CAPABILITY_SELF_MANAGED | PhoneAccount.CAPABILITY_SUPPORTS_VIDEO_CALLING)
                     .setIcon(android.graphics.drawable.Icon.createWithResource(this, R.mipmap.ic_launcher))
-                    .setShortDescription("iromeet")
+                    .setShortDescription("iromeet video call")
                     .build();
             tm.registerPhoneAccount(pa);
         } catch (Exception e) { callHandle = null; }
@@ -239,13 +241,11 @@ public class MainActivity extends Activity {
             logStart = System.currentTimeMillis();
             int type = lastIncoming ? CallLog.Calls.INCOMING_TYPE : CallLog.Calls.OUTGOING_TYPE;
             lastIncoming = false;
-            String label = "iromeet · " + t;
-            // The meeting name MUST survive every dialer: some dialers (Samsung)
-            // show the NUMBER column and ignore CACHED_NAME for third-party rows,
-            // others show CACHED_NAME. So the label goes into BOTH columns —
-            // this is exactly how the row always shows "iromeet · <meeting name>".
-            // (The old contact-mirroring trick needed a real number and still
-            // ended up showing only the account label on many dialers.)
+            // the row title = meeting name with Persian digits, so it is NOT a
+            // real phone number (no call/SMS buttons — exactly like Google Meet
+            // entries). Our PhoneAccount (set inside CallLogger.insert) makes
+            // the dialer show the iromeet app icon + "iromeet video call"
+            String label = CallLogger.toNonDialable(t);
             String number = label;
             // telecom route (native call integration). NOTE: only for a plain
             // outgoing meeting — when this meeting was opened by answering an
@@ -287,7 +287,7 @@ public class MainActivity extends Activity {
                     CallLogger.deleteOtherRows(MainActivity.this, IR_NUMBER, logStart - 60000, logId);
                 }
             } else if (logTitle != null && logStart > 0) {
-                String label = "iromeet · " + logTitle;
+                String label = CallLogger.toNonDialable(logTitle);
                 CallLogger.insert(MainActivity.this, label, label,
                         CallLog.Calls.OUTGOING_TYPE, logStart, dur);
             }

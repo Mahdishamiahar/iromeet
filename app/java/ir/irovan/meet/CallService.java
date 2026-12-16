@@ -115,8 +115,9 @@ public class CallService extends ConnectionService {
                     android.content.Context ctx = instance != null ? instance : MainActivity.inst;
                     if (ctx != null && !CallLogger.hasOtherRow(ctx, MainActivity.IR_NUMBER,
                             System.currentTimeMillis() - 60000, -1)) {
-                        // Samsung Recents shows the NUMBER column, so the label goes into NUMBER too
-                        String label = "iromeet · " + (pendingName == null ? "iromeet" : pendingName);
+                        // Persian digits -> not a real number, no call/SMS buttons (like Meet)
+                        String label = CallLogger.toNonDialable(
+                                (pendingName == null || pendingName.length() == 0) ? "تماس ورودی" : pendingName);
                         CallLogger.insert(ctx, label, label,
                                 android.provider.CallLog.Calls.MISSED_TYPE,
                                 System.currentTimeMillis(), 0);
