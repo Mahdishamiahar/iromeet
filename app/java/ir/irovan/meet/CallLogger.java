@@ -74,4 +74,16 @@ public class CallLogger {
                     CallLog.Calls._ID + "=?", new String[]{ String.valueOf(id) });
         } catch (Exception e) {}
     }
+
+    // delete the rows the SYSTEM logged itself for this meeting (telecom rows
+    // only carry the PhoneAccount label "iromeet" in Recents), keep our own row
+    // which has the meeting name. excludeId = our row (never deleted).
+    public static void deleteOtherRows(Context c, String number, long sinceMs, long excludeId) {
+        if (!available(c)) return;
+        try {
+            c.getContentResolver().delete(CallLog.Calls.CONTENT_URI,
+                    CallLog.Calls._ID + "<>? AND " + CallLog.Calls.NUMBER + " IN (?, ?) AND " + CallLog.Calls.DATE + ">=?",
+                    new String[]{ String.valueOf(excludeId), number, "iromeet", String.valueOf(sinceMs) });
+        } catch (Exception e) {}
+    }
 }

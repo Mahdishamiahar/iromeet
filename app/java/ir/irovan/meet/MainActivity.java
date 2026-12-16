@@ -9,14 +9,10 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.DialogInterface;
 import android.content.ComponentName;
-import android.content.ContentProviderOperation;
-import android.content.ContentProviderResult;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.provider.CallLog;
-import android.provider.ContactsContract;
 import android.provider.Settings;
 import android.os.Build;
 import android.os.Bundle;
@@ -46,7 +42,6 @@ public class MainActivity extends Activity {
     public static final String CH_MSG = "ir_msg";
     public static final String URL_HOME = "https://irovanai.cv";
     public static final String IR_NUMBER = "4766338"; // dialable "iromeet" (T9) — telecom rejects text addresses
-    String pendingContactTitle;
 
     static MainActivity inst;
     WebView web;
@@ -140,8 +135,7 @@ public class MainActivity extends Activity {
     }
 
     void requestNeededPerms() {
-        String[] want = new String[]{ Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO,
-                Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS };
+        String[] want = new String[]{ Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO };
         ArrayList<String> need = new ArrayList<String>();
         for (String p : want) if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) need.add(p);
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
@@ -188,94 +182,9 @@ public class MainActivity extends Activity {
         } catch (Exception e) {}
     }
 
-    // keep a single iromeet contact whose name mirrors the current meeting and whose
-    // photo is the iromeet logo, so the dialer shows the icon next to the call entry
-    void upsertContact(String title) {
-        if (checkSelfPermission("android.permission.READ_CONTACTS") != PackageManager.PERMISSION_GRANTED
-                || checkSelfPermission("android.permission.WRITE_CONTACTS") != PackageManager.PERMISSION_GRANTED) {
-            pendingContactTitle = title;
-            requestPermissions(new String[]{ "android.permission.READ_CONTACTS", "android.permission.WRITE_CONTACTS" }, 7);
-            return;
-        }
-        doUpsertContact(title);
-    }
-
-    void doUpsertContact(String title) {
-        try {
-            SharedPreferences sp = getSharedPreferences("iromeet", MODE_PRIVATE);
-            long rawId = sp.getLong("rawId", -1);
-            ArrayList<ContentProviderOperation> ops = new ArrayList<ContentProviderOperation>();
-            if (rawId == -1) {
-                ops.add(ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
-                        .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null)
-                        .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, null).build());
-                ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
-                        .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
-                        .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE)
-                        .withValue(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, "iromeet · " + title).build());
-                ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
-                        .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
-                        .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE)
-                        .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, IR_NUMBER)
-                        .withValue(ContactsContract.CommonDataKinds.Phone.TYPE, ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE).build());
-                // attach the iromeet logo as the contact photo -> the dialer shows it
-                // next to the call-log entry, the way Google Meet shows its icon
-                byte[] photo = iconBytes();
-                if (photo != null) {
-                    ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
-                            .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
-                            .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Photo.CONTENT_ITEM_TYPE)
-                            .withValue(ContactsContract.CommonDataKinds.Photo.PHOTO, photo).build());
-                }
-                ContentProviderResult[] res = getContentResolver().applyBatch(ContactsContract.AUTHORITY, ops);
-                if (res != null && res.length > 0 && res[0].uri != null) {
-                    try { sp.edit().putLong("rawId", Long.parseLong(res[0].uri.getLastPathSegment())).apply(); } catch (Exception e2) {}
-                }
-            } else {
-                // name update + make sure the logo photo exists on older contacts
-                ops.add(ContentProviderOperation.newUpdate(ContactsContract.Data.CONTENT_URI)
-                        .withSelection(ContactsContract.Data.RAW_CONTACT_ID + "=? AND " + ContactsContract.Data.MIMETYPE + "=?",
-                                new String[]{ String.valueOf(rawId), ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE })
-                        .withValue(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, "iromeet · " + title).build());
-                boolean hasPhoto = false;
-                try {
-                    android.database.Cursor cur = getContentResolver().query(ContactsContract.Data.CONTENT_URI,
-                            new String[]{ ContactsContract.Data._ID },
-                            ContactsContract.Data.RAW_CONTACT_ID + "=? AND " + ContactsContract.Data.MIMETYPE + "=?",
-                            new String[]{ String.valueOf(rawId), ContactsContract.CommonDataKinds.Photo.CONTENT_ITEM_TYPE }, null);
-                    hasPhoto = cur != null && cur.moveToFirst();
-                    if (cur != null) cur.close();
-                } catch (Exception e2) {}
-                if (!hasPhoto) {
-                    byte[] photo = iconBytes();
-                    if (photo != null) {
-                        ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
-                                .withValue(ContactsContract.Data.RAW_CONTACT_ID, rawId)
-                                .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Photo.CONTENT_ITEM_TYPE)
-                                .withValue(ContactsContract.CommonDataKinds.Photo.PHOTO, photo).build());
-                    }
-                }
-                getContentResolver().applyBatch(ContactsContract.AUTHORITY, ops);
-            }
-        } catch (Exception e) {}
-    }
-
-    byte[] iconBytes() {
-        try {
-            android.graphics.Bitmap bm = android.graphics.BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher);
-            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
-            bm.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bos);
-            return bos.toByteArray();
-        } catch (Exception e) { return null; }
-    }
-
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
         super.onRequestPermissionsResult(code, perms, res);
-        if (code == 7 && pendingContactTitle != null) {
-            boolean ok = res.length >= 2 && res[0] == PackageManager.PERMISSION_GRANTED && res[1] == PackageManager.PERMISSION_GRANTED;
-            if (ok) { String t = pendingContactTitle; pendingContactTitle = null; doUpsertContact(t); }
-        }
         if (code == 2) {
             boolean ok = res != null;
             for (int i = 0; ok && i < res.length; i++) if (res[i] != PackageManager.PERMISSION_GRANTED) ok = false;
@@ -331,24 +240,22 @@ public class MainActivity extends Activity {
             int type = lastIncoming ? CallLog.Calls.INCOMING_TYPE : CallLog.Calls.OUTGOING_TYPE;
             lastIncoming = false;
             String label = "iromeet · " + t;
-            // like Google Meet: with contacts permission we mirror the meeting name
-            // and the iromeet logo into the iromeet contact, so the dialer shows the
-            // contact photo (icon) + name next to the call-log entry. Without it we
-            // put the label into the NUMBER column (Samsung shows that as the title)
+            // The meeting name MUST survive every dialer: some dialers (Samsung)
+            // show the NUMBER column and ignore CACHED_NAME for third-party rows,
+            // others show CACHED_NAME. So the label goes into BOTH columns —
+            // this is exactly how the row always shows "iromeet · <meeting name>".
+            // (The old contact-mirroring trick needed a real number and still
+            // ended up showing only the account label on many dialers.)
             String number = label;
-            if (checkSelfPermission("android.permission.READ_CONTACTS") == PackageManager.PERMISSION_GRANTED
-                    && checkSelfPermission("android.permission.WRITE_CONTACTS") == PackageManager.PERMISSION_GRANTED) {
-                try { doUpsertContact(t); } catch (Exception e) {}
-                number = IR_NUMBER;
-            } else {
-                try { upsertContact(t); } catch (Exception e) {} // asks for permission, applies once granted
-            }
-            // try the telecom route first: if this device logs self-managed calls
-            // (like it does for Google Meet), the entry shows the iromeet icon from
-            // our PhoneAccount — exactly the Meet look. Our own direct row below is
-            // the fallback; at meeting end we drop it if telecom already logged one
+            // telecom route (native call integration). NOTE: only for a plain
+            // outgoing meeting — when this meeting was opened by answering an
+            // incoming call, that telecom call is already active and opening
+            // another one would double-log the entry. The telecom row the system
+            // logs itself only shows "iromeet"; at meetingStop we delete that
+            // system row and keep OUR row with the meeting name.
             logType = type;
-            if (Build.VERSION.SDK_INT >= 26 && callHandle != null && CallService.outgoing == null) {
+            if (Build.VERSION.SDK_INT >= 26 && callHandle != null
+                    && CallService.outgoing == null && CallService.active == null) {
                 try {
                     TelecomManager tm = getSystemService(TelecomManager.class);
                     Bundle ex = new Bundle();
@@ -372,11 +279,12 @@ public class MainActivity extends Activity {
             long dur = logStart > 0 ? (System.currentTimeMillis() - logStart) / 1000 : 0;
             if (logId > 0) {
                 CallLogger.updateDuration(MainActivity.this, logId, dur);
-                // if the system logged this call itself (telecom row with our number
-                // created after the meeting started), remove our own row so the user
-                // does not see the same call twice
-                if (CallLogger.hasOtherRow(MainActivity.this, IR_NUMBER, logStart - 60000, logId)) {
-                    CallLogger.deleteRow(MainActivity.this, logId);
+                // the row the SYSTEM logged through telecom shows only the account
+                // label ("iromeet") in Recents — the meeting name is missing there.
+                // Delete the system row and KEEP our own row, which carries the
+                // meeting title (CACHED_NAME + mirrored contact), like Google Meet
+                if (logStart > 0) {
+                    CallLogger.deleteOtherRows(MainActivity.this, IR_NUMBER, logStart - 60000, logId);
                 }
             } else if (logTitle != null && logStart > 0) {
                 String label = "iromeet · " + logTitle;
