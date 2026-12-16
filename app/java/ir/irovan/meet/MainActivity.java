@@ -82,6 +82,7 @@ public class MainActivity extends Activity {
     boolean vpnShown;
     Runnable netTicker;
     boolean ticking;
+    Runnable barHide; // auto-dismisses the small offline banner after a few seconds
 
     @Override
     protected void onCreate(Bundle b) {
@@ -283,13 +284,13 @@ public class MainActivity extends Activity {
         offlineBar.setGravity(Gravity.CENTER);
         GradientDrawable barBg = new GradientDrawable();
         barBg.setColor(0xF2DC2626);
-        barBg.setCornerRadii(new float[]{ dp(14), dp(14), dp(14), dp(14), 0, 0, 0, 0 });
+        barBg.setCornerRadius(dp(16));
         offlineBar.setBackground(barBg);
         TextView bt = new TextView(this);
-        bt.setText("اینترنت قطع است — لطفاً وای‌فای یا اینترنت موبایل را روشن کنید");
+        bt.setText("اینترنت قطع است");
         bt.setTextColor(0xFFFFFFFF);
-        bt.setTextSize(14);
-        bt.setPadding(dp(10), dp(10), dp(10), dp(10));
+        bt.setTextSize(13);
+        bt.setPadding(dp(12), dp(6), dp(12), dp(6));
         offlineBar.addView(bt);
         offlineBar.setVisibility(View.GONE);
 
@@ -309,13 +310,18 @@ public class MainActivity extends Activity {
         vpnBar.addView(vt);
         vpnBar.setVisibility(View.GONE);
 
-        // both banners stacked at the bottom of the screen
+        // both banners stacked at the bottom of the screen (offline banner is
+        // a SMALL pill, centered, not full width — keeps the UI quiet)
         LinearLayout bottom = new LinearLayout(this);
         bottom.setOrientation(LinearLayout.VERTICAL);
-        bottom.addView(vpnBar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        bottom.addView(offlineBar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        bottom.setGravity(Gravity.CENTER_HORIZONTAL);
+        LinearLayout.LayoutParams vpnLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bottom.addView(vpnBar, vpnLp);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        barLp.topMargin = dp(4);
+        bottom.addView(offlineBar, barLp);
         root.addView(bottom, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
 
@@ -384,11 +390,21 @@ public class MainActivity extends Activity {
         } catch (Exception e) { return false; }
     }
 
-    // internet dropped: keep serving CACHED pages and show the banner
+    // internet dropped: keep serving CACHED pages and show a SMALL banner
+    // for a few seconds only (then it auto-hides so it does not annoy)
     void applyOfflineMode() {
         offlineShown = true;
         try { web.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK); } catch (Exception e) {}
-        if (offlineBar != null) offlineBar.setVisibility(View.VISIBLE);
+        if (offlineBar != null) {
+            offlineBar.setVisibility(View.VISIBLE);
+            // dismiss after 4s — the full card still appears if the page really
+            // cannot load, so the user is never left without a hint
+            if (barHide == null) barHide = new Runnable() { public void run() {
+                if (offlineShown && offlineBar != null) offlineBar.setVisibility(View.GONE);
+            }};
+            ui.removeCallbacks(barHide);
+            ui.postDelayed(barHide, 4000);
+        }
     }
 
     void onNetLost() { checkNet(); }
@@ -407,7 +423,6 @@ public class MainActivity extends Activity {
                 offlineCard.setVisibility(View.GONE);
                 web.setVisibility(View.VISIBLE);
                 try { web.reload(); } catch (Exception e) {}
-                Toast.makeText(this, "اینترنت وصل شد", Toast.LENGTH_SHORT).show();
             }
         } else if (!offlineShown) {
             applyOfflineMode();
