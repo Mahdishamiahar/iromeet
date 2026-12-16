@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="ir.irovan.meet"
-    android:versionCode="17"
-    android:versionName="3.4">
+    android:versionCode="18"
+    android:versionName="3.5">
 
   <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34"/>
 
@@ -29,6 +29,7 @@
   <application
       android:label="iromeet"
       android:icon="@mipmap/ic_launcher"
+      android:hardwareAccelerated="true"
       android:allowBackup="true"
       android:theme="@android:style/Theme.Material.NoActionBar">
 

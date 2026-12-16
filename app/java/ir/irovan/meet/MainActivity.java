@@ -87,7 +87,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        overridePendingTransition(0, 0); // no animation lag between screens
         inst = this;
+        // no white flash on launch / page loads — dark background everywhere
+        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xFF0F172A));
         createChannels();
         registerTelecom();
         requestNeededPerms();
@@ -98,6 +101,12 @@ public class MainActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
+        // smoothness: hardware rendering, high render priority, and skip the
+        // safe-browsing lookup so pages start loading instantly
+        web.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        try { s.setRenderPriority(WebSettings.RenderPriority.HIGH); } catch (Exception e) {}
+        try { if (Build.VERSION.SDK_INT >= 26) s.setSafeBrowsingEnabled(false); } catch (Exception e) {}
+        web.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
         web.setBackgroundColor(0xFF0F172A);
         web.setWebViewClient(new WebViewClient() {
             @Override
