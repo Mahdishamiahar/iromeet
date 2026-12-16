@@ -567,6 +567,17 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void openInApp(final String url) {
+            ui.post(new Runnable() { public void run() {
+                // web-payment fallback INSIDE the app: load the Myket payment
+                // page in the same WebView so the user never leaves iromeet
+                try { web.loadUrl(url); } catch (Exception e) {
+                    try { openExternal(url); } catch (Exception e2) {}
+                }
+            }});
+        }
+
+        @JavascriptInterface
         public void openExternal(final String url) {
             ui.post(new Runnable() { public void run() {
                 // open the Myket payment page in the system browser (keeps the
