@@ -39,6 +39,9 @@ import android.webkit.ValueCallback;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.app.PictureInPictureParams;
+import android.content.res.Configuration;
+import android.util.Rational;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -109,6 +112,11 @@ public class MainActivity extends Activity {
     static final int SCREEN_PROJ_CODE = 3002;
     static int projResultCode;       // MediaProjection consent result
     static Intent projData;
+
+    // v3.16: YouTube-style Picture-in-Picture — while the user is INSIDE a
+    // meeting, leaving the app (Home button / swipe) keeps the meeting video
+    // running in a small floating window over other apps.
+    static volatile boolean inMeeting; // set by the web app via meetingStart/meetingStop
 
     @Override
     protected void onCreate(Bundle b) {
@@ -359,6 +367,62 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         inst = null;
         super.onDestroy();
+    }
+
+    // ---- v3.16: Picture-in-Picture (like YouTube) ---------------------------
+
+    /** PiP params shaped like the current WebView (portrait meeting page). */
+    PictureInPictureParams pipParams() {
+        PictureInPictureParams.Builder b = new PictureInPictureParams.Builder();
+        try {
+            int w = root != null && root.getWidth() > 0 ? root.getWidth() : 9;
+            int h = root != null && root.getHeight() > 0 ? root.getHeight() : 16;
+            // guard against extreme ratios the OS rejects (PiP allows 2.39..1/2.39)
+            Rational r = new Rational(w, h);
+            float ratio = (float) w / (float) h;
+            if (ratio > 2.39f) r = new Rational(239, 100);
+            else if (ratio < 1f / 2.39f) r = new Rational(100, 239);
+            b.setAspectRatio(r);
+        } catch (Exception e) {
+            try { b.setAspectRatio(new Rational(9, 16)); } catch (Exception e2) {}
+        }
+        if (Build.VERSION.SDK_INT >= 31) {
+            try { b.setAutoEnterEnabled(true); } catch (Exception e) {}
+        }
+        return b.build();
+    }
+
+    // fires when the user presses Home / opens another app WHILE this activity
+    // is still the one running. If a meeting is open, slide it into a PiP
+    // window exactly like YouTube does when leaving the video.
+    @Override
+    public void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (Build.VERSION.SDK_INT >= 26 && inMeeting && !isInPictureInPictureMode()) {
+            try { enterPictureInPictureMode(pipParams()); } catch (Exception e) {}
+        }
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean isInPip, Configuration cfg) {
+        super.onPictureInPictureModeChanged(isInPip, cfg);
+        final boolean in = isInPip;
+        ui.post(new Runnable() { public void run() {
+            // let the meeting page hide header / chat / control bar and show
+            // just the video grid inside the small floating window
+            try {
+                web.evaluateJavascript(
+                    "try{document.body.classList.toggle('ir-pip'," + in + ");" +
+                    "window.dispatchEvent(new CustomEvent('ir-native-pip',{detail:" + in + "}))}catch(e){}", null);
+            } catch (Exception e) {}
+        }});
+    }
+
+    /** If the meeting ended while the app sits in the PiP window, close it. */
+    void pipCloseIfFloating() {
+        if (Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode()) {
+            try { finish(); } catch (Exception e) {}
+        }
     }
 
     /**
@@ -863,6 +927,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public boolean meetingStart(String title) {
+            inMeeting = true; // v3.16: allow auto Picture-in-Picture on Home
             Intent i = new Intent(MainActivity.this, MeetingService.class);
             String t = title == null || title.length() == 0 ? "iromeet" : title;
             i.putExtra("title", t);
@@ -919,6 +984,8 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void meetingStop() {
+            inMeeting = false; // v3.16: no more auto Picture-in-Picture
+            ui.post(new Runnable() { public void run() { pipCloseIfFloating(); }});
             // close any telecom call (incoming path) and write the final duration
             // of this meeting into the call-log row created at meeting start
             try { if (CallService.active != null || CallService.outgoing != null) CallService.markEnded(DisconnectCause.LOCAL); } catch (Exception e) {}

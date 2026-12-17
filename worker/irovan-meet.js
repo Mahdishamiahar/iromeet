@@ -2071,7 +2071,7 @@ export default {
     if (path === "/sw.js") {
       const SW_SRC = `self.addEventListener('install',function(){self.skipWaiting()});
 self.addEventListener('activate',function(e){e.waitUntil(self.clients.claim())});
-var SHELL_CACHE='irovan-shell-v5';
+var SHELL_CACHE='irovan-shell-v6';
 self.addEventListener('fetch',function(e){
   var req=e.request;
   if(req.method!=='GET')return;
@@ -2462,6 +2462,22 @@ a { color: var(--blue); text-decoration: none; }
 .react-emoji{background:none;border:none;cursor:pointer;padding:3px;line-height:0;border-radius:50%}
 .react-emoji img{display:block;transition:transform .15s ease}
 .react-emoji:hover img,.react-emoji:active img{transform:scale(1.35)}
+
+/* === v3.16 Picture-in-Picture (Android app): the activity floats as a small
+   window — strip every UI chrome so only the video grid stays visible === */
+body.ir-pip .meeting-header,
+body.ir-pip .tg-bar,
+body.ir-pip .chat-panel,
+body.ir-pip .part-panel,
+body.ir-pip .more-sheet,
+body.ir-pip .more-scrim,
+body.ir-pip .reaction-bar,
+body.ir-pip .rec-badge,
+body.ir-pip .cap-bar,
+body.ir-pip .offline-banner { display: none !important; }
+body.ir-pip .meeting-page { background: #000; overflow: hidden; }
+body.ir-pip .video-grid { padding: 0 !important; gap: 0 !important; }
+body.ir-pip .video-tile { border-radius: 0 !important; }
 @media (max-width:640px){.react-emoji{padding:4px}.react-emoji img{width:40px;height:40px}}
 /* Chat panel */
 .chat-panel { position: fixed; left: 0; top: 0; bottom: 0; width: 380px; max-width: 100%; background: #d3dde6; display: flex; flex-direction: column; transform: translateX(-105%); transition: transform .3s; z-index: 100; box-shadow: 0 0 30px rgba(0,0,0,.25); }
@@ -5531,31 +5547,66 @@ function injectReactCss() {
   if (document.getElementById("reactCss")) return;
   const st = document.createElement("style");
   st.id = "reactCss";
+  // base keyframes are kept for desktop browsers, but the actual animation is
+  // driven by JS below — CSS animations freeze on some Android WebViews
+  // (Samsung "remove animations", battery saver, old renderers) and the
+  // sticker just sits there stuck. requestAnimationFrame always plays.
   st.textContent = "@keyframes reactFloat{0%{transform:translateY(0) scale(.6);opacity:0}15%{opacity:1}100%{transform:translateY(-280px) scale(1.2) rotate(14deg);opacity:0}}";
   document.head.appendChild(st);
 }
 
+// JS-driven float animation: from 0 to 1 over dur seconds.
+// 0-15%  : fade in + scale up, 15-70% : float up, 70-100% : fade out.
+function reactAnimate(el, dur, delay) {
+  const t0 = performance.now() + delay * 1000;
+  el.style.opacity = "0";
+  function step(now) {
+    let t = (now - t0) / (dur * 1000);
+    if (t < 0) { requestAnimationFrame(step); return; }
+    if (t >= 1) { try { el.remove(); } catch (e) {} return; }
+    let op, y, sc, rot;
+    if (t < 0.15) { op = t / 0.15; sc = 0.6 + 0.6 * op; }
+    else {
+      op = 1;
+      if (t < 0.7) sc = 1.2;
+      else { op = 1 - (t - 0.7) / 0.3; sc = 1.2; }
+    }
+    y = -280 * Math.min(1, Math.max(0, (t - 0.05) / 0.95));
+    rot = 14 * Math.min(1, t);
+    el.style.opacity = op.toFixed(3);
+    el.style.transform = "translateY(" + y.toFixed(1) + "px) scale(" + sc.toFixed(3) + ") rotate(" + rot.toFixed(1) + "deg)";
+    requestAnimationFrame(step);
+  }
+  requestAnimationFrame(step);
+}
+
+function reactHost() {
+  return document.getElementById("videoGrid")
+      || document.querySelector(".meeting-page")
+      || document.body;
+}
+
 function showReaction(emoji, name) {
-  const grid = document.getElementById("videoGrid");
+  const grid = reactHost();
   if (!grid) return;
   injectReactCss();
-  grid.style.position = "relative";
+  try { grid.style.position = "relative"; } catch (e) {}
   for (let i = 0; i < 7; i++) {
     const p = document.createElement("div");
     const size = 34 + Math.round(Math.random() * 22);
     const left = 15 + Math.random() * 70;
-    const dur = (2.2 + Math.random() * 1.2).toFixed(2);
+    const dur = 2.2 + Math.random() * 1.2;
     p.innerHTML = reactImg(emoji, size);
-    p.style.cssText = "position:absolute;bottom:12px;left:" + left + "%;font-size:" + size + "px;pointer-events:none;z-index:60;" +
-      "animation:reactFloat " + dur + "s ease-out " + (i * 0.14).toFixed(2) + "s forwards";
+    p.style.cssText = "position:absolute;bottom:12px;left:" + left + "%;pointer-events:none;z-index:60;opacity:0;will-change:transform,opacity";
     grid.appendChild(p);
-    setTimeout(function() { p.remove(); }, 4000);
+    reactAnimate(p, dur, i * 0.14);
+    setTimeout(function() { try { p.remove(); } catch (e) {} }, 5200);
   }
   const lab = document.createElement("div");
   lab.textContent = name || "";
   lab.style.cssText = "position:absolute;bottom:4px;left:50%;transform:translateX(-50%);color:#fff;background:rgba(0,0,0,.6);padding:2px 10px;border-radius:10px;font-size:12px;pointer-events:none;z-index:61";
   grid.appendChild(lab);
-  setTimeout(function() { lab.remove(); }, 2500);
+  setTimeout(function() { try { lab.remove(); } catch (e) {} }, 2500);
 }
 
 // ---- 2) Network quality dot on each person's tile (green / yellow / red), from real connection stats
@@ -7631,6 +7682,24 @@ window.esc = esc;
 window.sendChatFile = sendChatFile;
 window.toggleReactions = toggleReactions;
 window.sendReaction = sendReaction;
+// v3.16: belt-and-braces — delegated tap handler for the reaction bar.
+// On some Android WebViews the inline onclick (window.sendReaction) is not
+// bound yet / gets dropped, and tapping a sticker does nothing.
+document.addEventListener("click", function(e) {
+  const btn = e.target && e.target.closest ? e.target.closest(".react-emoji") : null;
+  if (!btn || !document.getElementById("reactionBar")) return;
+  const img = btn.querySelector("img[alt]");
+  const emoji = img ? img.getAttribute("alt") : btn.getAttribute("data-emoji");
+  if (emoji) {
+    // stop the event so the inline onclick doesn't fire a SECOND send
+    e.preventDefault(); e.stopPropagation();
+    sendReaction(emoji);
+  }
+}, true);
+// PiP events from the native shell (Android app) — class is toggled there too
+window.addEventListener("ir-native-pip", function(e) {
+  try { document.body.classList.toggle("ir-pip", !!(e && e.detail)); } catch (err) {}
+});
 window.toggleSpeaker = toggleSpeaker;
 window.flipCamera = flipCamera;
 // Poll dialog: ask a question + up to 4 options, broadcast to all participants
