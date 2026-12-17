@@ -195,6 +195,9 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new Bridge(), "AndroidIromeet");
         buildUi();
         registerNet();
+        // offline broadcast poll: keeps working even when the app is closed
+        // (internet on) — see LivePollReceiver
+        LivePollReceiver.scheduleNext(this);
         if (!isOnline()) applyOfflineMode(); // cache mode BEFORE the first load
 
         String url = getIntent() != null ? getIntent().getStringExtra(EXTRA_URL) : null;
@@ -668,6 +671,45 @@ public class MainActivity extends Activity {
     }
 
     class Bridge {
+
+        // store the session so LivePollReceiver can pull broadcast ads while
+        // the app is closed (internet on). Called by the web app after login.
+        @JavascriptInterface
+        public void setUserId(String uid, String token) {
+            try {
+                getSharedPreferences("iromeet", MODE_PRIVATE).edit()
+                        .putString("uid", uid == null ? "" : uid)
+                        .putString("token", token == null ? "" : token)
+                        .apply();
+            } catch (Exception e) {}
+        }
+
+        // broadcast ad from the admin panel (instant path via the hub socket).
+        // Native notification with the big picture; tap opens the link inside
+        // the app. The web layer dedups by id (localStorage) and we remember
+        // the last id too so the offline poll never repeats it.
+        @JavascriptInterface
+        public void adNotify(final int id, final String title, final String body,
+                             final String image, final String url) {
+            try {
+                if (id > 0) {
+                    getSharedPreferences("iromeet", MODE_PRIVATE).edit()
+                            .putInt("adLastId", id).apply();
+                }
+            } catch (Exception e) {}
+            new Thread(new Runnable() { public void run() {
+                android.graphics.Bitmap bmp = null;
+                try {
+                    if (image != null && image.startsWith("https://")) {
+                        bmp = LivePollReceiver.fetchBitmap(image);
+                    }
+                } catch (Exception e) {}
+                final android.graphics.Bitmap fb = bmp;
+                ui.post(new Runnable() { public void run() {
+                    LivePollReceiver.postAd(MainActivity.this, id, title, body, url, fb);
+                }});
+            }}).start();
+        }
 
         @JavascriptInterface
         public boolean meetingStart(String title) {

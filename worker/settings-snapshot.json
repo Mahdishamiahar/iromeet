@@ -1,0 +1,57 @@
+{
+  "result": {
+    "placement": {},
+    "compatibility_date": "2025-09-23",
+    "compatibility_flags": [],
+    "usage_model": "standard",
+    "tags": [],
+    "tail_consumers": [],
+    "logpush": false,
+    "annotations": {
+      "workers/triggered_by": "upload"
+    },
+    "bindings": [
+      {
+        "name": "AI",
+        "project": "\u003ccatalog\u003e",
+        "type": "ai"
+      },
+      {
+        "name": "GOOGLE_CLIENT_ID",
+        "type": "secret_text"
+      },
+      {
+        "name": "GOOGLE_CLIENT_SECRET",
+        "type": "secret_text"
+      },
+      {
+        "database_id": "bc07d6ee-f8d8-4959-bca7-d6941983e107",
+        "id": "bc07d6ee-f8d8-4959-bca7-d6941983e107",
+        "name": "MEET_DB",
+        "type": "d1"
+      },
+      {
+        "name": "MEET_KV",
+        "namespace_id": "726cf41183fc4aa286e55d409c07ad42",
+        "type": "kv_namespace"
+      },
+      {
+        "class_name": "RoomDO",
+        "name": "MEET_ROOM",
+        "namespace_id": "824b8930111e4a169f4f4cb958f6b997",
+        "type": "durable_object_namespace"
+      },
+      {
+        "name": "TURN_KEY_API_TOKEN",
+        "type": "secret_text"
+      },
+      {
+        "name": "TURN_KEY_ID",
+        "type": "secret_text"
+      }
+    ]
+  },
+  "success": true,
+  "errors": [],
+  "messages": []
+}

@@ -9,3 +9,6 @@ dexout/
 *.jks
 bazaar-sdk/
 google-sdk/
+myket-sdk/
+
+*.idsig

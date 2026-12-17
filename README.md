@@ -64,3 +64,11 @@ bash scripts/build_apk.sh
 
 - keystore امضا هرگز نباید در مخزن عمومی قرار گیرد.
 - کد پرداخت/اشتراک (مایکت IAB) از نسخه‌ی 3.0 به بعد کاملاً حذف شده است؛ مسیرهای `/api/premium/*` در سرور هم به‌عنوان سازگاری با نسخه‌های قدیمی، وضعیت «همه‌چیز رایگان» را برمی‌گردانند.
+
+## نسخه 3.10 — پیام تبلیغاتی زنده با عکس (Broadcast Ads)
+
+- پنل ارسال اعلان داخل سایت (Admin Panel → «ارسال اعلان تبلیغاتی»): عنوان، متن، آدرس عکس https، لینک بعد از ضربه و مخاطب (همه / فقط اندروید / فقط وب) + تاریخچه ۲۰ ارسال آخر.
+- مسیر تحویل: برنامه/سایت باز → WebSocket هاب (`UserHub` Durable Object با Hibernation، بایند `HUB`) آنی؛ برنامه بسته → اپ هر ۵ دقیقه `/api/broadcasts?after=<id>` را با توکن ذخیره‌شده چک می‌کند (`LivePollReceiver`)؛ سایت بسته → هنگام باز شدن آخرین اعلان‌ها pull می‌شود.
+- اندروید: اعلان بومی با `BigPictureStyle` (عکس بزرگ)، ضربه = ورود به لینک؛ دیتوپ جلوگیری از تکرار در `localStorage`/`SharedPreferences`.
+- کد مرتبط: `worker/irovan-meet.js` (routes: `POST /api/admin/broadcast`، `GET /api/admin/broadcasts`، `GET /api/broadcasts`، `WS /ws-hub/`)، `app/java/ir/irovan/meet/LivePollReceiver.java`.
+- APKهای امضاشده این نسخه در `dist/` قرار دارند (کلیک بازار/مایکت — هر کدام با SDK فروشگاه خودش).
