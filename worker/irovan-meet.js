@@ -956,7 +956,11 @@ async function handleAdmin(request, env, path, user) {
         delivered = (hd.delivered || []).length;
       }
     } catch (e) {}
-    return json({ ok: true, id, delivered });
+    // Web Push: REAL system notifications for browsers, even with the site
+    // closed. Skipped for android-only ads (the app has native notifications).
+    let pushed = 0;
+    try { pushed = await webPushFanout(env, payload, targets); } catch (e) {}
+    return json({ ok: true, id, delivered, pushed });
   }
 
   if (path === "/api/admin/broadcasts" && request.method === "GET") {
@@ -988,10 +992,194 @@ async function ensureBroadcast(env) {
   } catch (e) {}
 }
 
+// ==================== Web Push — real system notifications in the browser ====
+// The in-page banner only shows while the site is open. Web Push (VAPID +
+// aes128gcm, RFC 8291/8188) delivers REAL system notifications with the big
+// image even when every tab is closed (Chrome/Edge/Firefox desktop+Android;
+// iOS/iPadOS 16.4+ when the site is installed on the Home Screen).
+// No external library — pure WebCrypto, so it runs inside the Worker.
+
+function _b64u(buf) {
+  const b = new Uint8Array(buf);
+  let s = "";
+  for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function _b64uToBuf(s) {
+  s = s.replace(/-/g, "+").replace(/_/g, "/");
+  while (s.length % 4) s += "=";
+  const bin = atob(s);
+  const b = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
+  return b.buffer;
+}
+function _concatBufs(...arrays) {
+  const total = arrays.reduce((n, a) => n + a.byteLength, 0);
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const a of arrays) { out.set(new Uint8Array(a), off); off += a.byteLength; }
+  return out.buffer;
+}
+// crypto.subtle ECDSA signatures are already raw r||s (IEEE P1363, WebCrypto
+// spec) — exactly what the ES256 JWT needs, no DER conversion required.
+async function _hkdf(salt, ikm, info, len) {
+  const key = await crypto.subtle.importKey("raw", ikm, "HKDF", false, ["deriveBits"]);
+  return crypto.subtle.deriveBits(
+    { name: "HKDF", hash: "SHA-256", salt: salt, info: info }, key, len * 8);
+}
+// VAPID keypair — generated once, cached in KV (JWK public + private).
+async function getVapid(env) {
+  let pair = null;
+  try { pair = JSON.parse((await env.MEET_KV.get("vapid:keys")) || "null"); } catch (e) {}
+  if (pair && pair.pub && pair.priv) return pair;
+  const kp = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+  pair = {
+    pub: await crypto.subtle.exportKey("jwk", kp.publicKey),
+    priv: await crypto.subtle.exportKey("jwk", kp.privateKey)
+  };
+  try { await env.MEET_KV.put("vapid:keys", JSON.stringify(pair)); } catch (e) {}
+  return pair;
+}
+async function vapidJwt(vapid, audience) {
+  const enc = new TextEncoder();
+  const head = _b64u(enc.encode(JSON.stringify({ typ: "JWT", alg: "ES256" })));
+  const claims = _b64u(enc.encode(JSON.stringify({
+    aud: audience, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: "mailto:Vipzexnet@gmail.com" })));
+  const data = head + "." + claims;
+  const key = await crypto.subtle.importKey("jwk", vapid.priv, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, enc.encode(data));
+  return data + "." + _b64u(new Uint8Array(sig));
+}
+// Encrypt a JSON payload for one subscription (aes128gcm, RFC 8291 + 8188).
+async function webPushEncrypt(sub, payloadStr) {
+  const clientPub = new Uint8Array(_b64uToBuf(sub.p256dh));
+  const authSecret = new Uint8Array(_b64uToBuf(sub.auth));
+  const enc = new TextEncoder();
+  const eph = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+  const serverPub = new Uint8Array(await crypto.subtle.exportKey("raw", eph.publicKey));
+  const shared = new Uint8Array(await crypto.subtle.deriveBits({
+    name: "ECDH", public: await crypto.subtle.importKey("raw", clientPub, { name: "ECDH", namedCurve: "P-256" }, false, [])
+  }, eph.privateKey, 256));
+  // RFC 8291: ikm = HKDF(auth_secret, ecdh_secret, "WebPush: info" || 0x00 || client_pub || server_pub)
+  const info = _concatBufs(enc.encode("WebPush: info"), new Uint8Array(1), clientPub, serverPub);
+  const ikm = new Uint8Array(await _hkdf(authSecret, shared, info, 32));
+  // RFC 8188 (aes128gcm): the HKDF salt for cek/nonce is the 16-byte RANDOM
+  // record salt (not zeros — that was the legacy "aesgcm" draft scheme).
+  const recSalt = crypto.getRandomValues(new Uint8Array(16));
+  const cek = new Uint8Array(await _hkdf(recSalt, ikm, enc.encode("Content-Encoding: aes128gcm\u0000"), 16));
+  const nonce = new Uint8Array(await _hkdf(recSalt, ikm, enc.encode("Content-Encoding: nonce\u0000"), 12));
+  // one record: plaintext || 0x02 delimiter || zero padding
+  const pt = enc.encode(payloadStr);
+  const RS = 4096;
+  if (pt.length + 17 > RS) throw new Error("payload too large");
+  const padded = new Uint8Array(pt.length + 1);
+  padded.set(pt); padded[pt.length] = 0x02;
+  // RFC 8188 header: salt(16) || rs(4) || idlen(1) || keyid — the keyid MUST
+  // carry the sender's 65-byte uncompressed ECDH public key (RFC 8291 §3.3),
+  // otherwise the browser cannot derive the keys and drops the message.
+  // RFC 8188 (final): NO additional authenticated data (AAD) — the earlier
+  // drafts used rs||idlen||keyid as AAD, but the published RFC does not, and
+  // browsers (plus the reference http_ece/web-push implementations) expect
+  // AES-GCM with empty AAD. keyid still goes in the clear header.
+  const key = await crypto.subtle.importKey("raw", cek, "AES-GCM", false, ["encrypt"]);
+  const ct = new Uint8Array(await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv: nonce, tagLength: 128 }, key, padded));
+  const body = new Uint8Array(21 + serverPub.length + ct.length);
+  body.set(recSalt, 0); // the same random salt used for cek/nonce derivation
+  body[16] = 0; body[17] = 0; body[18] = RS >> 8 & 0xff; body[19] = RS & 0xff;
+  body[20] = serverPub.length; // keyid length (65)
+  body.set(serverPub, 21);
+  body.set(ct, 21 + serverPub.length);
+  return body.buffer;
+}
+async function webPushSend(env, sub, payloadObj) {
+  const vapid = await getVapid(env);
+  const aud = new URL(sub.endpoint).origin;
+  const jwt = await vapidJwt(vapid, aud);
+  const body = await webPushEncrypt(sub, JSON.stringify(payloadObj));
+  const pubRaw = _b64u(await crypto.subtle.exportKey(
+    "raw", await crypto.subtle.importKey("jwk", vapid.pub, { name: "ECDSA", namedCurve: "P-256" }, true, [])));
+  const resp = await fetch(sub.endpoint, { method: "POST", body: body, headers: {
+    "TTL": "86400", "Urgency": "high", "Content-Type": "application/octet-stream",
+    "Content-Encoding": "aes128gcm",
+    "Authorization": "vapid t=" + jwt + ", k=" + pubRaw } });
+  // 404/410 = subscription expired — drop it so future sends stay fast
+  if (resp.status === 404 || resp.status === 410 || resp.status === 400) {
+    try { await env.MEET_DB.prepare("DELETE FROM push_subs WHERE endpoint = ?").bind(sub.endpoint).run(); } catch (e) {}
+    return "gone";
+  }
+  return resp.ok ? "sent" : "fail:" + resp.status;
+}
+async function ensurePushTable(env) {
+  try {
+    await env.MEET_DB.prepare(`CREATE TABLE IF NOT EXISTS push_subs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id TEXT NOT NULL,
+      endpoint TEXT UNIQUE NOT NULL,
+      p256dh TEXT NOT NULL,
+      auth TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    )`).run();
+  } catch (e) {}
+}
+// Fan-out one ad to every browser subscription (skips android-only ads).
+async function webPushFanout(env, payload, targets) {
+  if (targets === "android") return 0;
+  await ensurePushTable(env);
+  let subs = [];
+  try {
+    const r = await env.MEET_DB.prepare(
+      "SELECT s.endpoint, s.p256dh, s.auth FROM push_subs s JOIN users u ON u.id = s.user_id WHERE u.banned = 0").all();
+    subs = r.results || [];
+  } catch (e) { return 0; }
+  let sent = 0;
+  await Promise.allSettled(subs.map(async (s) => {
+    try { if ((await webPushSend(env, s, payload)) === "sent") sent++; } catch (e) {}
+  }));
+  return sent;
+}
+
 // ==================== Broadcast client endpoint ====================
 // Web + Android pull missed broadcasts here (token via header or ?t= for the
 // offline poll). Dedup is client-side with ?after=<last id>.
 async function handleBroadcast(request, env, path, user) {
+  // ---- Web Push subscribe/unsubscribe + VAPID public key ----
+  // The browser (Service Worker) registers itself here so the user gets REAL
+  // system notifications even when every tab is closed.
+  if (path === "/api/push/vapid" && request.method === "GET") {
+    try {
+      const vapid = await getVapid(env);
+      const pubRaw = _b64u(await crypto.subtle.exportKey(
+        "raw", await crypto.subtle.importKey("jwk", vapid.pub, { name: "ECDSA", namedCurve: "P-256" }, true, [])));
+      return json({ ok: true, key: pubRaw });
+    } catch (e) { return json({ ok: false, error: "vapid unavailable" }, 500); }
+  }
+  if (path === "/api/push/subscribe" && request.method === "POST") {
+    if (!user) return json({ ok: false, error: "ورود لازم است" }, 401);
+    let b = null;
+    try { b = await request.json(); } catch (e) {}
+    const endpoint = String((b && b.endpoint) || "").slice(0, 800);
+    const p256dh = String((b && b.keys && b.keys.p256dh) || "").slice(0, 300);
+    const auth = String((b && b.keys && b.keys.auth) || "").slice(0, 300);
+    if (!/^https:\/\//.test(endpoint) || !p256dh || !auth) return json({ ok: false, error: "bad subscription" }, 400);
+    await ensurePushTable(env);
+    try {
+      await env.MEET_DB.prepare(
+        "INSERT INTO push_subs (user_id, endpoint, p256dh, auth, created_at) VALUES (?,?,?,?,?) " +
+        "ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id, p256dh=excluded.p256dh, auth=excluded.auth")
+        .bind(user.id, endpoint, p256dh, auth, Date.now()).run();
+    } catch (e) { return json({ ok: false, error: String(e?.message || e) }, 500); }
+    return json({ ok: true });
+  }
+  if (path === "/api/push/unsubscribe" && request.method === "POST") {
+    if (!user) return json({ ok: false, error: "ورود لازم است" }, 401);
+    let b = null;
+    try { b = await request.json(); } catch (e) {}
+    const endpoint = String((b && b.endpoint) || "").slice(0, 800);
+    try { await env.MEET_DB.prepare("DELETE FROM push_subs WHERE user_id = ? AND endpoint = ?").bind(user.id, endpoint).run(); } catch (e) {}
+    return json({ ok: true });
+  }
+
   if (path !== "/api/broadcasts") return null;
   const u = new URL(request.url);
   const token = getSession(request) || u.searchParams.get("t") || "";
@@ -1883,7 +2071,7 @@ export default {
     if (path === "/sw.js") {
       const SW_SRC = `self.addEventListener('install',function(){self.skipWaiting()});
 self.addEventListener('activate',function(e){e.waitUntil(self.clients.claim())});
-var SHELL_CACHE='irovan-shell-v2';
+var SHELL_CACHE='irovan-shell-v3';
 self.addEventListener('fetch',function(e){
   var req=e.request;
   if(req.method!=='GET')return;
@@ -1913,6 +2101,22 @@ self.addEventListener('fetch',function(e){
     }).catch(function(){ return c.match(rq).then(function(hit){ return hit||c.match('/'); }); });
   }));
 });
+self.addEventListener('push',function(ev){
+  // Real system notification from the admin broadcast (Web Push, VAPID).
+  var d={};
+  try { d=ev.data ? ev.data.json() : {}; } catch(e){ try { d={body:ev.data ? ev.data.text() : ''}; } catch(e2){} }
+  var isAd = d.type==='ad';
+  ev.waitUntil(self.registration.showNotification(d.title||'iromeet',{
+    body:d.body||'',
+    icon:'/icon-192.png',
+    badge:'/icon-192.png',
+    image:isAd&&d.image?d.image:undefined,
+    data:{type:d.type||'ad',id:d.id||0,url:d.url||'',roomId:d.roomId||''},
+    tag:isAd?('irovan-ad-'+(d.id||Date.now())):(d.tag||'irovan-ad'),
+    requireInteraction:false,
+    vibrate:[400,200,400,200,400]
+  }));
+});
 self.addEventListener('notificationclick',function(ev){
   ev.notification.close();
   var act = ev.action;
@@ -1925,6 +2129,12 @@ self.addEventListener('notificationclick',function(ev){
     return;
   }
   ev.waitUntil(clients.matchAll({type:'window',includeUncontrolled:true}).then(function(cs){
+    // ad notifications open their own link (same or new tab)
+    var link = data && data.url;
+    if (link) {
+      for (var i=0;i<cs.length;i++){ var c=cs[i]; if ('focus' in c && c.url && c.url.indexOf(link)===0) return c.focus(); }
+      return clients.openURL(link);
+    }
     for (var i=0;i<cs.length;i++){ var c=cs[i]; if ('focus' in c) return c.focus(); }
     if (data.roomId) return clients.openURL('/j/' + data.roomId);
     return clients.openURL('/');
@@ -7037,7 +7247,7 @@ window.addEventListener("load", init);
 // Android   -> routed to AndroidIromeet.adNotify (native BigPicture notification)
 var bcWS = null;
 var bcLastId = parseInt(localStorage.getItem("ir_bc_last") || "0", 10) || 0;
-var IR_ANDROID = false;
+var IR_ANDROID = false; // set right below from the native bridge
 try { IR_ANDROID = !!(window.AndroidIromeet && AndroidIromeet.meetingStart); } catch (e) {}
 
 function bcPlatformOk(t) {
@@ -7072,8 +7282,79 @@ function bcShow(m) {
     AndroidIromeet.adNotify(m.id || 0, m.title || "iromeet", m.body || "", m.image || "", m.url || "");
     return;
   }
+  // REAL system notification in the browser too (notification shade),
+  // not just the in-page banner. Same tag as the Web Push copy, so the
+  // two never stack — the shade keeps one entry per ad id.
+  bcSystemNotify(m);
   bcBanner(m);
 }
+
+// ---- Web Push: real system notifications, even with the site closed ----
+var bcPushSub = null;
+function bcUrlB64ToBuf(s) {
+  s = s.replace(/-/g, "+").replace(/_/g, "/");
+  while (s.length % 4) s += "=";
+  var bin = atob(s), b = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
+  return b.buffer;
+}
+function bcSystemNotify(m) {
+  try {
+    if (IR_ANDROID || !("serviceWorker" in navigator) || typeof Notification === "undefined") return;
+    if (Notification.permission !== "granted") return;
+    navigator.serviceWorker.ready.then(function(reg) {
+      return reg.showNotification(m.title || "iromeet", {
+        body: m.body || "", icon: "/icon-192.png", badge: "/icon-192.png",
+        image: m.image || undefined,
+        data: { type: "ad", id: m.id || 0, url: m.url || "" },
+        tag: "irovan-ad-" + (m.id || 0), vibrate: [400, 200, 400, 200, 400] });
+    }).catch(function() {});
+  } catch (e) {}
+}
+function bcPushSubscribe() {
+  if (!navigator.serviceWorker || !navigator.serviceWorker.ready) return Promise.reject("no sw");
+  return navigator.serviceWorker.ready.then(function(reg) {
+    return reg.pushManager.getSubscription().then(function(sub) {
+      if (sub) return sub;
+      return fetch("/api/push/vapid").then(function(r) { return r.json(); }).then(function(v) {
+        if (!v || !v.key) throw new Error("no vapid key");
+        return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bcUrlB64ToBuf(v.key) });
+      });
+    });
+  }).then(function(sub) {
+    bcPushSub = sub;
+    return API.req("/api/push/subscribe", "POST", sub.toJSON());
+  });
+}
+// Ask once (browser rules: notification permission needs a user gesture).
+function bcPushSetup() {
+  try {
+    if (IR_ANDROID || !("serviceWorker" in navigator) || typeof Notification === "undefined") return;
+    if (!currentUser || !currentUser.id) return; // logged-in users only
+    if (Notification.permission === "granted") { bcPushSubscribe().catch(function() {}); return; }
+    if (Notification.permission !== "default") return;
+    if (localStorage.getItem("ir_push_asked")) return;
+    localStorage.setItem("ir_push_asked", "1");
+    var bar = document.createElement("div");
+    bar.id = "bcPushBar";
+    bar.dir = "rtl";
+    bar.style.cssText = "position:fixed;bottom:14px;left:50%;transform:translateX(-50%);z-index:99998;" +
+      "background:#1a73e8;color:#fff;border-radius:14px;box-shadow:0 6px 24px rgba(0,0,0,.3);" +
+      "padding:10px 14px;display:flex;gap:10px;align-items:center;max-width:min(92vw,420px);font-family:inherit";
+    bar.innerHTML = '<span style="font-size:13px">می‌خواهی اعلان‌های مهم را حتی وقتی سایت باز نیست دریافت کنی؟</span>' +
+      '<button id="bcPushYes" style="background:#fff;color:#1a73e8;border:0;border-radius:10px;padding:8px 14px;font-weight:700;font-size:13px;cursor:pointer">دریافت اعلان‌ها</button>';
+    document.body.appendChild(bar);
+    document.getElementById("bcPushYes").onclick = function() {
+      Notification.requestPermission().then(function(p) {
+        bar.remove();
+        if (p === "granted") bcPushSubscribe().catch(function() {});
+      });
+    };
+    setTimeout(function() { if (bar.parentNode) bar.remove(); }, 30000);
+  } catch (e) {}
+}
+setTimeout(bcPushSetup, 5000);
+setInterval(bcPushSetup, 300000);
 
 function bcBanner(m) {
   try {
