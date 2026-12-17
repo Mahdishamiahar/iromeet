@@ -7,3 +7,4 @@ gen/
 dexout/
 *.keystore
 *.jks
+bazaar-sdk/

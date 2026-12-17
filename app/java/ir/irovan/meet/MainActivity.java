@@ -196,6 +196,10 @@ public class MainActivity extends Activity {
         } else {
             web.loadUrl(url != null && url.startsWith("http") ? url : URL_HOME);
         }
+
+        // store-flavor hook: the Bazaar build runs the bazaarUpdater check here,
+        // the Myket build is a no-op (Myket finds updates on its own)
+        try { StoreUpdateHelper.onAppReady(this); } catch (Throwable t) {}
     }
 
     @Override
@@ -830,6 +834,15 @@ public class MainActivity extends Activity {
         public void toast(String t) {
             ui.post(new Runnable() { public void run() {
                 Toast.makeText(MainActivity.this, t, Toast.LENGTH_SHORT).show();
+            }});
+        }
+
+        // open this app's page in the store it was installed from (flavor decides
+        // whether that is Bazaar or Myket — see the per-flavor StoreUpdateHelper)
+        @JavascriptInterface
+        public void openStorePage() {
+            ui.post(new Runnable() { public void run() {
+                try { StoreUpdateHelper.openStorePage(MainActivity.this); } catch (Exception e) {}
             }});
         }
     }
