@@ -5756,8 +5756,8 @@ function renderProfile() {
       '<div style="width:72px;height:72px;border-radius:50%;margin:0 auto 12px;background:linear-gradient(135deg,#1a73e8,#4285f4);display:flex;align-items:center;justify-content:center;box-shadow:0 8px 24px rgba(26,115,232,.25)">' + avSvg + '</div>' +
       '<h2 style="text-align:center">' + (fa ? "به Irovan Meet خوش آمدید 👋" : "Welcome to Irovan Meet 👋") + '</h2>' +
       '<p class="sub">' + (fa ? "با ساختن حساب رایگان، این امکانات برای شما فعال می‌شود" : "Create a free account to unlock all features") + '</p>' +
-      '<button class="btn-submit" onclick="navigate(&#39;login&#39;)">' + i18n.t("login") + '</button>' +
-      '<button class="btn-submit" style="margin-top:8px;background:var(--bg-input);color:var(--text)" onclick="navigate(&#39;register&#39;)">' + i18n.t("register") + '</button>' +
+      '<a class="btn-submit" href="/login" style="display:block;text-align:center;text-decoration:none" onclick="event.preventDefault();navigate(&#39;login&#39;)">' + i18n.t("login") + '</a>' +
+      '<a class="btn-submit" href="/register" style="display:block;text-align:center;text-decoration:none;margin-top:8px;background:var(--bg-input);color:var(--text)" onclick="event.preventDefault();navigate(&#39;register&#39;)">' + i18n.t("register") + '</a>' +
       '<div style="margin-top:16px;border-top:1px solid var(--border-soft);padding-top:8px">' + perkHtml + '</div>' +
       (prefs ? '<div style="margin-top:8px">' + prefs + '</div>' : "") +
       '<p class="auth-link">' + (fa ? "زبان و حالت نمایش را در" : "Change language and theme in") + ' <a href="/settings" onclick="event.preventDefault();navigate(&#39;settings&#39;)">' + i18n.t("settings") + '</a> ' + (fa ? "می‌توانید عوض کنید" : "") + '</p>' +
