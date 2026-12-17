@@ -2071,7 +2071,7 @@ export default {
     if (path === "/sw.js") {
       const SW_SRC = `self.addEventListener('install',function(){self.skipWaiting()});
 self.addEventListener('activate',function(e){e.waitUntil(self.clients.claim())});
-var SHELL_CACHE='irovan-shell-v3';
+var SHELL_CACHE='irovan-shell-v4';
 self.addEventListener('fetch',function(e){
   var req=e.request;
   if(req.method!=='GET')return;
@@ -5171,6 +5171,9 @@ async function toggleScreenShare() {
     } catch(e) {
       return toast(i18n.lang === "fa" ? "اشتراک صفحه لغو شد" : "Screen share cancelled");
     }
+  } else if (window.AndroidIromeet && !AndroidIromeet.startScreenShare) {
+    // old APK: the bridge exists but has no screen-share methods
+    return toast(i18n.lang === "fa" ? "برای اشتراک صفحه، اپ را به نسخه ۳.۱۵ یا جدیدتر به‌روز کنید" : "Update the app to v3.15+ for screen sharing");
   } else if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
     return toast(i18n.lang === "fa" ? "مرورگر شما از اشتراک صفحه پشتیبانی نمی‌کند (روی کامپیوتر امتحان کنید)" : "Your browser does not support screen sharing (try a desktop browser)");
   } else {
@@ -5515,11 +5518,11 @@ function toggleReactions() {
 }
 
 function sendReaction(emoji) {
+  document.getElementById("reactionBar").style.display = "none";
   if (meetingState.ws && meetingState.ws.readyState === 1) {
     meetingState.ws.send(JSON.stringify({ type: "reaction", emoji, name: currentUser?.name || "مهمان" }));
   }
-  showReaction(emoji, currentUser?.name || "شما");
-  document.getElementById("reactionBar").style.display = "none";
+  try { showReaction(emoji, currentUser?.name || "شما"); } catch(e) {}
 }
 
 const HAND_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 11V5a1.5 1.5 0 013 0v6M10 11V3.5a1.5 1.5 0 013 0V11M13 11V5a1.5 1.5 0 013 0v8a6 6 0 01-6 6h-1a6 6 0 01-5-2.7L3 13a1.5 1.5 0 012.2-2L7 13"/></svg>';
@@ -5539,10 +5542,10 @@ function showReaction(emoji, name) {
   grid.style.position = "relative";
   for (let i = 0; i < 7; i++) {
     const p = document.createElement("div");
-    p.innerHTML = reactImg(emoji, size);
-    const left = 15 + Math.random() * 70;
     const size = 34 + Math.round(Math.random() * 22);
+    const left = 15 + Math.random() * 70;
     const dur = (2.2 + Math.random() * 1.2).toFixed(2);
+    p.innerHTML = reactImg(emoji, size);
     p.style.cssText = "position:absolute;bottom:12px;left:" + left + "%;font-size:" + size + "px;pointer-events:none;z-index:60;" +
       "animation:reactFloat " + dur + "s ease-out " + (i * 0.14).toFixed(2) + "s forwards";
     grid.appendChild(p);
