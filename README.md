@@ -54,8 +54,8 @@ bash scripts/build_apk.sh
 | کلاینت وب | Web application | `585968616857-bp9ahkm4cdr8i31s65f2jd2v04hm5h78.apps.googleusercontent.com` | `serverClientId` در `GoogleNativeSignIn.java` و هم‌چنین مقدار Secret های `GOOGLE_CLIENT_ID` در Worker؛ `aud` توکن ID همین است |
 | کلاینت اندروید | Android | `585968616857-a089nacig0poho3iskh2jm169s5u06u5.apps.googleusercontent.com` | فقط ثبت‌نام مجوز فراخوانی Credential Manager؛ package: `ir.irovan.meet` + SHA-1 گواهی امضا. در کد جایی استفاده نمی‌شود |
 
-- SHA-1 گواهی امضا: `8F:42:FE:D0:25:82:56:A3:F3:5B:23:91:EA:12:8C:88:FB:B2:11:1B`
-- SHA-256 گواهی امضا: `FA:00:EB:00:BF:F8:D1:8E:51:C3:D9:07:49:C5:A5:49:4E:92:B9:C0:51:79:5D:5B:8D:69:EB:8D:05:5D:78:22`
+- SHA-1 گواهی امضا: `18:A0:85:8C:FE:57:60:DA:D9:53:BA:81:A4:5D:4B:F6:0B:EC:98:6E`
+- SHA-256 گواهی امضا: `30:44:E5:0A:B4:77:33:1D:F2:8F:30:5F:FF:4A:E7:94:42:86:AF:CD:CD:CC:64:FF:20:25:A7:EC:03:4B:24:8E`
 - بدون ثبت کلاینت اندروید (package + SHA-1) در همان پروژه‌ی GCP، account picker بومی با خطای `NoCredentialException` باز نمی‌شود.
 
 جریان تأیید سمت سرور (`POST /api/auth/google/idtoken` در Worker): امضای RS256 در برابر JWKS گوگل (کش ۲۴ ساعته در KV)، `iss`، `aud` (کلاینت وب)، `exp` و `email_verified` بررسی می‌شود و همان سشن ۷ روزه‌ی جریان مرورگر صادر می‌گردد. `GOOGLE_CLIENT_ID` و `GOOGLE_CLIENT_SECRET` در Worker از نوع `secret_text` (Secret) هستند، نه متن ساده.
