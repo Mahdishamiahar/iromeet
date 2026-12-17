@@ -198,6 +198,15 @@ public class MainActivity extends Activity {
         // offline broadcast poll: keeps working even when the app is closed
         // (internet on) — see LivePollReceiver
         LivePollReceiver.scheduleNext(this);
+        // v3.12: INSTANT ad push — native foreground service holds the hub
+        // WebSocket around the clock (app open or closed, internet on)
+        try {
+            if (Build.VERSION.SDK_INT >= 26)
+                startForegroundService(new Intent(this, AdPushService.class));
+            else
+                startService(new Intent(this, AdPushService.class));
+        } catch (Exception e) {}
+        maybeBatteryPrompt();
         if (!isOnline()) applyOfflineMode(); // cache mode BEFORE the first load
 
         String url = getIntent() != null ? getIntent().getStringExtra(EXTRA_URL) : null;
@@ -239,6 +248,40 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         inst = null;
         super.onDestroy();
+    }
+
+    /**
+     * Samsung/Xiaomi-style ROMs kill background services aggressively. Ask
+     * ONCE for the battery-optimization exemption so the instant-ad push
+     * service survives; without it Android may cut the hub socket after a
+     * while and ads fall back to the 5-minute poll.
+     */
+    void maybeBatteryPrompt() {
+        try {
+            android.content.SharedPreferences sp = getSharedPreferences("iromeet", MODE_PRIVATE);
+            if (sp.getBoolean("batt_asked", false)) return;
+            android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+            if (pm != null && pm.isIgnoringBatteryOptimizations(getPackageName())) return;
+            sp.edit().putBoolean("batt_asked", true).apply();
+            runOnUiThread(new Runnable() { public void run() {
+                try {
+                    new AlertDialog.Builder(MainActivity.this)
+                        .setTitle("اعلان‌های لحظه‌ای")
+                        .setMessage("برای اینکه اعلان‌ها بدون تأخیر برسند، اجازه بده iromeet در پس‌زمینه فعال بماند (بهینه‌سازی باتری خاموش شود).")
+                        .setPositiveButton("اجازه می‌دهم", new DialogInterface.OnClickListener() {
+                            public void onClick(DialogInterface d, int w) {
+                                try {
+                                    startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                            Uri.parse("package:" + getPackageName())));
+                                } catch (Exception e) {
+                                    try { startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); } catch (Exception e2) {}
+                                }
+                            }})
+                        .setNegativeButton("بعداً", null)
+                        .show();
+                } catch (Exception e) {}
+            }});
+        } catch (Exception e) {}
     }
 
     void handleGoogleReturn(String linkUrl) {
@@ -684,19 +727,15 @@ public class MainActivity extends Activity {
             } catch (Exception e) {}
         }
 
-        // broadcast ad from the admin panel (instant path via the hub socket).
-        // Native notification with the big picture; tap opens the link inside
-        // the app. The web layer dedups by id (localStorage) and we remember
-        // the last id too so the offline poll never repeats it.
+        // broadcast ad from the admin panel (instant path via the WebView's
+        // hub socket). Native notification with the big picture; tap opens the
+        // link inside the app. The web layer dedups by id (localStorage); the
+        // native side dedups inside LivePollReceiver.postAd (adLastId), so the
+        // same ad never shows twice even when the native hub socket in
+        // AdPushService receives it at the same moment.
         @JavascriptInterface
         public void adNotify(final int id, final String title, final String body,
                              final String image, final String url) {
-            try {
-                if (id > 0) {
-                    getSharedPreferences("iromeet", MODE_PRIVATE).edit()
-                            .putInt("adLastId", id).apply();
-                }
-            } catch (Exception e) {}
             new Thread(new Runnable() { public void run() {
                 android.graphics.Bitmap bmp = null;
                 try {

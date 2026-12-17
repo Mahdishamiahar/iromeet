@@ -54,6 +54,18 @@ public class LivePollReceiver extends BroadcastReceiver {
         // self-healing: always book the next tick
         scheduleNext(ctx);
 
+        // self-healing: make sure the instant-push service is alive too. On
+        // Android 12+ the OS may refuse a background start — the service then
+        // comes back via START_STICKY / next app open; the poll below still
+        // delivers ads meanwhile.
+        try {
+            if (!AdPushService.running) {
+                Intent svc = new Intent(ctx, AdPushService.class);
+                if (android.os.Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(svc);
+                else ctx.startService(svc);
+            }
+        } catch (Exception e) {}
+
         // if the app is open right now, the hub WebSocket already delivers
         // ads instantly — do not double-notify
         if (MainActivity.inst != null) return;
@@ -119,11 +131,13 @@ public class LivePollReceiver extends BroadcastReceiver {
             while ((line = r.readLine()) != null) sb.append(line);
             r.close();
 
-            // server returns the newest first (ORDER BY id DESC)
+            // server returns the newest first (ORDER BY id DESC) — post them
+            // OLDEST first so the adLastId dedup inside postAd (id must be
+            // greater than the last shown id) lets every missed ad through
             JSONArray items = new JSONObject(sb.toString()).optJSONArray("items");
             if (items == null) return;
             int newest = lastId;
-            for (int i = 0; i < items.length(); i++) {
+            for (int i = items.length() - 1; i >= 0; i--) {
                 JSONObject it = items.optJSONObject(i);
                 if (it == null) continue;
                 int id = it.optInt("id", 0);
@@ -140,7 +154,7 @@ public class LivePollReceiver extends BroadcastReceiver {
                 try {
                     if (image != null && image.startsWith("https://")) bmp = fetchBitmap(image);
                 } catch (Exception e) {}
-                notify(ctx, title, body, url, bmp);
+                notify(ctx, id, title, body, url, bmp);
 
                 if (id > newest) newest = id;
             }
@@ -153,9 +167,18 @@ public class LivePollReceiver extends BroadcastReceiver {
         }
     }
 
-    private static void notify(Context ctx, String title, String text, String url, Bitmap bmp) {
-        postAd(ctx, 0, title, text, url, bmp);
+    private static void notify(Context ctx, int id, String title, String text, String url, Bitmap bmp) {
+        postAd(ctx, id, title, text, url, bmp);
     }
+
+    /**
+     * Global "already shown" guard — the ad can arrive from THREE paths at
+     * nearly the same moment (native hub socket, WebView hub socket, offline
+     * poll). One memory: every shown id lands here AND raises adLastId, and
+     * anything not greater than adLastId (or already in the set) is dropped.
+     */
+    private static final java.util.LinkedHashSet<Integer> SHOWN_IDS =
+            new java.util.LinkedHashSet<Integer>();
 
     /** Fetch the ad image over HTTPS and downscale it for BigPictureStyle. */
     public static Bitmap fetchBitmap(String src) {
@@ -190,8 +213,19 @@ public class LivePollReceiver extends BroadcastReceiver {
     public static void postAd(Context ctx, int id, String title, String body,
                               String url, Bitmap bmp) {
         try {
+            SharedPreferences sp = prefs(ctx);
             if (id > 0) {
-                prefs(ctx).edit().putInt("adLastId", id).apply();
+                synchronized (SHOWN_IDS) {
+                    int last = sp.getInt("adLastId", 0);
+                    if (id <= last || SHOWN_IDS.contains(id)) return; // already shown on this device
+                    SHOWN_IDS.add(id);
+                    while (SHOWN_IDS.size() > 50) {
+                        java.util.Iterator<Integer> it = SHOWN_IDS.iterator();
+                        if (it == null || !it.hasNext()) break;
+                        it.next(); it.remove();
+                    }
+                }
+                sp.edit().putInt("adLastId", id).apply();
             }
             String link = (url == null || url.length() == 0) ? BASE : url;
             if (link.startsWith("/")) link = BASE + link; // relative SPA route

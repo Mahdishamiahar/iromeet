@@ -5,6 +5,8 @@
 - وب‌سایت: https://irovanai.cv
 - بسته‌ی اندروید: `ir.irovan.meet`
 - **نسخه‌ی 3.0 به بعد: سیستم اشتراک و پرداخت مایکت به‌طور کامل حذف شده است — همه‌ی امکانات رایگان است (جلسات نامحدود، ظرفیت تا ۵۰ نفر).**
+- **نسخه‌ی 3.12: اعلان‌های لحظه‌ای در اپلیکیشن — سرویس پیش‌زمینه‌ی دائمی `AdPushService` یک WebSocket به هاب سرور (`wss://irovanai.cv/ws-hub/`) نگه می‌دارد؛ اعلان اداری با عکس در همان ثانیه به اپ می‌رسد، چه اپ باز باشد چه بسته (با اینترنت روشن). بعد از ری‌استارت گوشی هم `BootReceiver` سرویس را دوباره راه می‌اندازد. سرعت اتصال با backoff نمایی (۳ تا ۶۰ ثانیه) بازیابی می‌شود. اعلان‌های تکراری بین سه مسیر (سرویس بومی، سوکت WebView، پول ۵ دقیقه‌ای) با `adLastId` حذف می‌شوند. `WsClient.java` کلاینت WebSocket بدون کتابخانه‌ی خارجی است (RFC6455 کامل: handshake، mask، fragmentation، ping/pong).**
+- **وب هم با Web Push (VAPID) حتی وقتی سایت بسته است اعلان واقعی می‌گیرد.**
 
 ## ساختار مخزن
 
@@ -16,6 +18,10 @@ app/java/ir/irovan/meet/           سورس جاوا
   IncomingCallActivity.java        صفحه‌ی تماس ورودی تمام‌صفحه
   MeetingService.java              سرویس پیش‌زمینه‌ی جلسه (mic/camera)
   CallLogger.java                  نوشتن/به‌روزرسانی رکورد تماس در CallLog
+  LivePollReceiver.java            پول ۵ دقیقه‌ای اعلان‌های اداری (وقتی اپ بسته است) + postAd بومی
+  AdPushService.java               سرویس پیش‌زمینه‌ی دائمی اعلان لحظه‌ای (WebSocket به هاب)
+  WsClient.java                    کلاینت WebSocket بدون وابستگی (RFC6455)
+  BootReceiver.java                راه‌اندازی دوباره‌ی سرویس بعد از ری‌استارت گوشی
 app/res/                           آیکون‌های لانچر
 scripts/build_apk.sh               اسکریپت ساخت APK بدون Gradle
 ```
