@@ -8,39 +8,46 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.net.ConnectivityManager;
 import android.net.NetworkCapabilities;
 import android.os.SystemClock;
 
 import java.io.BufferedReader;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLEncoder;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Offline live-notification poll (مسیر ۲: اینترنت روشن ولی برنامه بسته).
+ * Broadcast-ad receiver — two delivery paths (v3.10):
  *
- * Every 5 minutes (inexact alarm, zero battery cost when idle) this asks the
- * Worker for queued live events of the logged-in user and posts them as
- * notifications. ZERO external libraries — pure framework APIs, so it drops
- * straight into the aapt2/ecj/d8 build with no new AARs and no Google Play
- * services requirement.
+ *   1. app open     -> hub WebSocket (UserHub DO) pushes instantly, the web
+ *                      layer calls AndroidIromeet.adNotify -> postAd here.
+ *   2. app closed   -> this receiver polls
+ *                      https://irovanai.cv/api/broadcasts?after=<adLastId>&t=<token>
+ *                      every 5 minutes (inexact alarm) and posts every new ad
+ *                      as a native notification with the big image
+ *                      (BigPictureStyle), exactly like the instant path.
  *
- * Wiring (2 lines):
- *   1. app/AndroidManifest.xml:
- *        <receiver android:name="ir.irovan.meet.LivePollReceiver" android:exported="false"/>
- *   2. MainActivity.onCreate():  LivePollReceiver.scheduleNext(this);
+ * Dedup: the server only returns rows with id > adLastId; we store the newest
+ * id in SharedPreferences ("adLastId") after every post. The web layer keeps
+ * its own copy in localStorage, so no device ever sees an ad twice.
  *
- * The receiver reschedules itself on every fire, so one scheduleNext() call
- * is enough for the lifetime of the installation.
+ * Wiring (already in AndroidManifest.xml):
+ *   <receiver android:name=".LivePollReceiver" android:exported="false"/>
+ * and MainActivity.onCreate():  LivePollReceiver.scheduleNext(this);
  */
 public class LivePollReceiver extends BroadcastReceiver {
 
     public static final long INTERVAL = 5 * 60 * 1000L; // 5 minutes
     private static final int REQ_CODE = 707;
+    private static final String BASE = MainActivity.URL_HOME; // https://irovanai.cv
 
     @Override
     public void onReceive(Context ctx, Intent intent) {
@@ -48,7 +55,7 @@ public class LivePollReceiver extends BroadcastReceiver {
         scheduleNext(ctx);
 
         // if the app is open right now, the hub WebSocket already delivers
-        // events instantly — do not double-notify
+        // ads instantly — do not double-notify
         if (MainActivity.inst != null) return;
 
         if (!isOnline(ctx)) return;
@@ -70,10 +77,14 @@ public class LivePollReceiver extends BroadcastReceiver {
                     new Intent(ctx, LivePollReceiver.class),
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
             // inexact repeating: no special alarm permission needed, system may
-            // batch it a few minutes inside Doze — fine for invite notifications
+            // batch it a few minutes inside Doze — fine for ad notifications
             am.setInexactRepeating(AlarmManager.ELAPSED_REALTIME_WAKEUP,
                     SystemClock.elapsedRealtime() + INTERVAL, INTERVAL, pi);
         } catch (Exception e) {}
+    }
+
+    private static SharedPreferences prefs(Context ctx) {
+        return ctx.getSharedPreferences("iromeet", Context.MODE_PRIVATE);
     }
 
     private static boolean isOnline(Context ctx) {
@@ -88,15 +99,15 @@ public class LivePollReceiver extends BroadcastReceiver {
     }
 
     private static void pollAndNotify(Context ctx) {
-        SharedPreferences sp = ctx.getSharedPreferences("iromeet", Context.MODE_PRIVATE);
+        SharedPreferences sp = prefs(ctx);
         String token = sp.getString("token", "");
         if (token.length() == 0) return; // logged out — nothing to fetch
+        int lastId = sp.getInt("adLastId", 0);
 
         HttpURLConnection c = null;
         try {
-            c = (HttpURLConnection) new URL(
-                    "https://irovan-meet.vipzexnet.workers.dev/api/live-pending?t="
-                            + java.net.URLEncoder.encode(token, "UTF-8")).openConnection();
+            c = (HttpURLConnection) new URL(BASE + "/api/broadcasts?after=" + lastId
+                    + "&t=" + URLEncoder.encode(token, "UTF-8")).openConnection();
             c.setConnectTimeout(8000);
             c.setReadTimeout(8000);
             if (c.getResponseCode() != 200) return;
@@ -108,15 +119,33 @@ public class LivePollReceiver extends BroadcastReceiver {
             while ((line = r.readLine()) != null) sb.append(line);
             r.close();
 
+            // server returns the newest first (ORDER BY id DESC)
             JSONArray items = new JSONObject(sb.toString()).optJSONArray("items");
             if (items == null) return;
+            int newest = lastId;
             for (int i = 0; i < items.length(); i++) {
                 JSONObject it = items.optJSONObject(i);
                 if (it == null) continue;
-                notify(ctx,
-                        it.optString("title", "iromeet"),
-                        it.optString("body", ""),
-                        it.optString("url", ""));
+                int id = it.optInt("id", 0);
+                // audience filter: the app is Android — skip web-only ads
+                String targets = it.optString("targets", "all");
+                if (!("all".equals(targets) || "android".equals(targets))) continue;
+
+                String title = it.optString("title", "iromeet");
+                String body = it.optString("body", "");
+                String image = it.optString("image", "");
+                String url = it.optString("url", "");
+
+                Bitmap bmp = null;
+                try {
+                    if (image != null && image.startsWith("https://")) bmp = fetchBitmap(image);
+                } catch (Exception e) {}
+                notify(ctx, title, body, url, bmp);
+
+                if (id > newest) newest = id;
+            }
+            if (newest > lastId) {
+                sp.edit().putInt("adLastId", newest).apply();
             }
         } catch (Exception e) {
         } finally {
@@ -124,26 +153,73 @@ public class LivePollReceiver extends BroadcastReceiver {
         }
     }
 
-    private static void notify(Context ctx, String title, String text, String url) {
+    private static void notify(Context ctx, String title, String text, String url, Bitmap bmp) {
+        postAd(ctx, 0, title, text, url, bmp);
+    }
+
+    /** Fetch the ad image over HTTPS and downscale it for BigPictureStyle. */
+    public static Bitmap fetchBitmap(String src) {
+        HttpURLConnection c = null;
         try {
+            c = (HttpURLConnection) new URL(src).openConnection();
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(8000);
+            if (c.getResponseCode() != 200) return null;
+            InputStream in = c.getInputStream();
+            Bitmap b = BitmapFactory.decodeStream(in);
+            in.close();
+            if (b == null) return null;
+            int w = b.getWidth(), h = b.getHeight();
+            if (w > 1024) {
+                int nh = Math.max(1, (int) ((long) h * 1024L / w));
+                b = Bitmap.createScaledBitmap(b, 1024, nh, true);
+            }
+            return b;
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (c != null) try { c.disconnect(); } catch (Exception e) {}
+        }
+    }
+
+    /**
+     * Native ad notification — the same style for the instant (WebSocket) path
+     * and the offline (poll) path: big picture when we have the image, big text
+     * otherwise, vibration, tap opens the link inside the app.
+     */
+    public static void postAd(Context ctx, int id, String title, String body,
+                              String url, Bitmap bmp) {
+        try {
+            if (id > 0) {
+                prefs(ctx).edit().putInt("adLastId", id).apply();
+            }
+            String link = (url == null || url.length() == 0) ? BASE : url;
+            if (link.startsWith("/")) link = BASE + link; // relative SPA route
             Intent open = new Intent(ctx, MainActivity.class);
-            open.putExtra(MainActivity.EXTRA_URL,
-                    (url == null || url.length() == 0) ? MainActivity.URL_HOME : url);
+            open.putExtra(MainActivity.EXTRA_URL, link);
             open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                     | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             PendingIntent pi = PendingIntent.getActivity(ctx,
-                    (String.valueOf(url).hashCode() & 0x7fffffff), open,
+                    (String.valueOf(link).hashCode() & 0x7fffffff), open,
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-            Notification n = MainActivity.nb(ctx, MainActivity.CH_MSG)
+
+            Notification.Builder b = MainActivity.nb(ctx, MainActivity.CH_MSG)
                     .setSmallIcon(R.mipmap.ic_launcher)
-                    .setContentTitle(title)
-                    .setContentText(text)
+                    .setContentTitle(title == null || title.length() == 0 ? "iromeet" : title)
+                    .setContentText(body == null ? "" : body)
                     .setContentIntent(pi)
                     .setAutoCancel(true)
-                    .setVibrate(new long[]{400, 200, 400, 200, 400})
-                    .build();
+                    .setVibrate(new long[]{400, 200, 400, 200, 400});
+            if (bmp != null) {
+                b.setStyle(new Notification.BigPictureStyle()
+                        .bigPicture(bmp)
+                        .setBigContentTitle(title == null || title.length() == 0 ? "iromeet" : title)
+                        .setSummaryText(body == null ? "" : body));
+            } else if (body != null && body.length() > 40) {
+                b.setStyle(new Notification.BigTextStyle().bigText(body));
+            }
             ((NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE))
-                    .notify((int) (System.currentTimeMillis() % 100000), n);
+                    .notify(id != 0 ? id : (int) (System.currentTimeMillis() % 100000), b.build());
         } catch (Exception e) {}
     }
 }
