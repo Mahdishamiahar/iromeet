@@ -6147,7 +6147,7 @@ function adPanelInit() {
     document.getElementById("adPrevTitle").textContent = t || "عنوان اعلان";
     document.getElementById("adPrevBody").textContent = b || "متن پیام";
     var pi = document.getElementById("adPrevImg");
-    if (img && /^https:\/\//.test(img)) { pi.src = img; pi.style.display = "block"; } else { pi.style.display = "none"; }
+    if (img && /^https:\\/\\//.test(img)) { pi.src = img; pi.style.display = "block"; } else { pi.style.display = "none"; }
     document.getElementById("adPrev").style.display = "block";
   };
   ["adTitle", "adBody", "adImage"].forEach(function(id) {
