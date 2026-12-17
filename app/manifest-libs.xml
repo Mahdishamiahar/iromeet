@@ -1,0 +1,13 @@
+<!-- Application-level manifest entries of the Google Credential Manager /
+     Google Play services AARs (credentials 1.3.0, credentials-play-services-auth
+     1.3.0, play-services-auth 21.1.1, play-services-base 18.3.0,
+     play-services-basement 18.3.0) — merged into the app manifest by the build
+     script because we build without Gradle/manifest-merger. -->
+<service android:name="androidx.credentials.playservices.CredentialProviderMetadataHolder" android:enabled="true" android:exported="false">
+  <meta-data android:name="androidx.credentials.CREDENTIAL_PROVIDER_KEY" android:value="androidx.credentials.playservices.CredentialProviderPlayServicesImpl"/>
+</service>
+<activity android:name="androidx.credentials.playservices.HiddenActivity" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" android:enabled="true" android:exported="false" android:fitsSystemWindows="true" android:theme="@style/Theme.Hidden"/>
+<activity android:name="com.google.android.gms.auth.api.signin.internal.SignInHubActivity" android:excludeFromRecents="true" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
+<service android:name="com.google.android.gms.auth.api.signin.RevocationBoundService" android:exported="true" android:permission="com.google.android.gms.auth.api.signin.permission.REVOCATION_NOTIFICATION" android:visibleToInstantApps="true"/>
+<meta-data android:name="com.google.android.gms.version" android:value="@integer/google_play_services_version"/>
+<activity android:name="com.google.android.gms.common.api.GoogleApiActivity" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:exported="false"/>

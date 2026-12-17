@@ -8,3 +8,4 @@ dexout/
 *.keystore
 *.jks
 bazaar-sdk/
+google-sdk/

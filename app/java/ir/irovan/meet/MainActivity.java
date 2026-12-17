@@ -123,6 +123,14 @@ public class MainActivity extends Activity {
                     if (loadFailCard != null) loadFailCard.setVisibility(View.GONE);
                     // the OAuth return deep link from the system browser
                     if (url.startsWith("irovan://")) { handleGoogleReturn(url); return true; }
+                    // Google sign-in button on the site: run the NATIVE
+                    // Credential Manager flow (account picker inside the app,
+                    // no browser). On any failure (no Play services, user
+                    // cancels) it falls back to the system-browser OAuth flow.
+                    if (url.startsWith("https://irovanai.cv/api/auth/google/start")) {
+                        GoogleNativeSignIn.start(MainActivity.this, url);
+                        return true;
+                    }
                     Uri u = Uri.parse(url);
                     String h = u.getHost() == null ? "" : u.getHost().toLowerCase();
                     // Google blocks OAuth inside WebViews ("disallowed user agent") —

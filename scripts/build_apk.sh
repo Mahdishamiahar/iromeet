@@ -4,18 +4,22 @@
 #
 # STORE FLAVORS (publish on both markets — each store rejects APKs that carry
 # the rival store's SDK, so one APK per store is the only clean solution):
-#   ./build_apk.sh bazaar   -> build/iromeet-v3.8-bazaar.apk
-#                              ships the official bazaarUpdater SDK 1.2.0
-#                              (+ kotlin-stdlib, coroutines, androidx core/
-#                              lifecycle runtime deps) and a <queries> entry
-#                              for com.farsitel.bazaar
-#   ./build_apk.sh myket    -> build/iromeet-v3.8-myket.apk
+#   ./build_apk.sh bazaar   -> build/iromeet-v3.9-bazaar.apk
+#                              bazaarUpdater SDK 1.2.0 (+ androidx core/
+#                              lifecycle runtime deps) + <queries> for
+#                              com.farsitel.bazaar
+#   ./build_apk.sh myket    -> build/iromeet-v3.9-myket.apk
 #                              no store SDK at all (Myket detects updates by
 #                              itself); opens myket:// deep links
 #   ./build_apk.sh          -> both, one after the other
 #
-# Both flavors share MainActivity; each flavor ships its own
-# ir.irovan.meet.StoreUpdateHelper (onAppReady hook + openStorePage bridge).
+# BOTH flavors also ship the Google Credential Manager stack
+# (androidx.credentials 1.3.0 + googleid 1.1.1 + play-services-auth 21.1.1 and
+# friends) for native Sign in with Google: GoogleNativeSignIn gets a Google ID
+# token, the Worker verifies it (JWKS) and returns the same session the browser
+# OAuth flow issues. Library manifests are merged by hand (manifest-libs.xml)
+# and library resources are linked through extra aapt2 -R zips, because there
+# is no Gradle manifest/resource merger in this build.
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SDK=${SDK:-/home/z/my-project/scripts/android-sdk}
@@ -24,62 +28,113 @@ PLAT=$SDK/platforms/android-34/android.jar
 APP=$HERE/../app
 KS=${KS:-/home/z/my-project/scripts/iromeet.keystore}
 ECJ=${ECJ:-/home/z/my-project/scripts/ecj.jar}
-STORE_DIR=$HERE/../bazaar-sdk
+STORE_DIR=$HERE/../bazaar-sdk   # bazaarUpdater + androidx core/lifecycle
+GDIR=$HERE/../google-sdk        # Credential Manager / GMS stack
 
 STORES="$1"
 if [ -z "$STORES" ]; then STORES="bazaar myket"; fi
 
+# the Kotlin stdlib lives in bazaar-sdk; google-sdk needs it too (d8 input)
+[ -f "$GDIR/kotlin-stdlib.jar" ] || cp "$STORE_DIR/kotlin-stdlib.jar" "$GDIR/kotlin-stdlib.jar"
+
 COMMON_SRCS="java/ir/irovan/meet/MainActivity.java \
+  java/ir/irovan/meet/GoogleNativeSignIn.java \
   java/ir/irovan/meet/MeetingService.java \
   java/ir/irovan/meet/IncomingCallActivity.java \
   java/ir/irovan/meet/CallService.java \
   java/ir/irovan/meet/CallLogger.java \
   java/ir/irovan/meet/CallContacts.java"
 
+# google-sdk jars: dex inputs (both flavors)
+GOOGLE_JARS="$GDIR/credentials.jar \
+  $GDIR/credentials-psa.jar \
+  $GDIR/googleid.jar \
+  $GDIR/ps-auth.jar \
+  $GDIR/ps-auth-api-phone.jar \
+  $GDIR/ps-auth-base.jar \
+  $GDIR/ps-base.jar \
+  $GDIR/ps-basement.jar \
+  $GDIR/ps-fido.jar \
+  $GDIR/ps-tasks.jar \
+  $GDIR/fragment.jar \
+  $GDIR/loader.jar \
+  $GDIR/activity.jar \
+  $GDIR/savedstate.jar \
+  $GDIR/lifecycle-viewmodel.jar \
+  $GDIR/collection.jar \
+  $GDIR/annotation.jar \
+  $GDIR/coroutines.jar \
+  $GDIR/kotlin-stdlib.jar"
+
+# google-sdk jars kept on the classpath only (already supplied via other jars)
+# NOTE: core/core-ktx/lifecycle jars live in bazaar-sdk (fetched for BazaarUpdater)
+GOOGLE_CP="$STORE_DIR/core.jar:$STORE_DIR/core-ktx.jar:$STORE_DIR/lifecycle-runtime.jar:$STORE_DIR/lifecycle-runtime-ktx.jar:$STORE_DIR/lifecycle-common.jar:$STORE_DIR/arch-core-common.jar:$STORE_DIR/annotation.jar"
+
+# library res dirs linked as extra -R files
+LIB_RES=""
+for a in credentials credentials-psa ps-auth ps-base ps-basement; do
+  [ -d "$GDIR/$a-res/res" ] && LIB_RES="$LIB_RES $GDIR/$a-res/res"
+done
+
 build_one() {
   STORE="$1"
-  VER=3.8
-  VCODE=21
+  VER=3.9
+  VCODE=22
   OUT=$HERE/../build/$STORE
   FLAVOR=$APP/java-$STORE
   echo ""
   echo "=================================================="
   echo "== FLAVOR: $STORE  (v$VER / $VCODE)"
   echo "=================================================="
-  mkdir -p "$OUT" "$APP/gen" "$APP/classes" "$APP/dexout"
+  mkdir -p "$OUT" "$APP/gen" "$APP/classes" "$OUT/dexdir"
   cd "$APP"
   rm -rf classes/* gen/ir gen/com "$OUT/dexdir"
   mkdir -p "$OUT/dexdir"
 
-  # ---- manifest: same base for both flavors, plus <queries> for Bazaar ----
+  # ---- manifest: base + library application entries (+ Bazaar queries) ----
+  # merge the library <application> children first, then the <queries> block
   MAN=gen/AndroidManifest-$STORE.xml
-  if [ "$STORE" = "bazaar" ]; then
-    sed 's|</manifest>|  <queries><package android:name="com.farsitel.bazaar"/></queries>\n</manifest>|' \
-      AndroidManifest.xml > "$MAN"
-  else
-    cp AndroidManifest.xml "$MAN"
-  fi
+  python3 - "$APP/AndroidManifest.xml" "$APP/manifest-libs.xml" "$MAN" "$STORE" <<'PYEOF'
+import sys
+base, libs, out, store = sys.argv[1:5]
+xml = open(base, encoding="utf-8").read()
+lib = open(libs, encoding="utf-8").read()
+xml = xml.replace("</application>", lib.strip() + "\n</application>")
+if store == "bazaar":
+    xml = xml.replace("</manifest>",
+        '  <queries><package android:name="com.farsitel.bazaar"/></queries>\n</manifest>')
+open(out, "w", encoding="utf-8").write(xml)
+PYEOF
 
   echo "== aapt2 compile (app resources) =="
   "$BT/aapt2" compile --dir res -o "$OUT/res.zip"
 
+  echo "== aapt2 compile (library resources) =="
+  LIB_RES_ZIPS=""
+  i=0
+  for d in $LIB_RES; do
+    i=$((i+1))
+    "$BT/aapt2" compile --dir "$d" -o "$OUT/libres$i.zip"
+    LIB_RES_ZIPS="$LIB_RES_ZIPS -R $OUT/libres$i.zip"
+  done
+
   echo "== aapt2 link =="
   "$BT/aapt2" link -o "$OUT/base.apk" -I "$PLAT" \
-    --manifest "$MAN" -R "$OUT/res.zip" \
+    --manifest "$MAN" -R "$OUT/res.zip" $LIB_RES_ZIPS \
     --java gen --auto-add-overlay
 
   [ -f gen/ir/irovan/meet/R.java ] || { echo "AAPT2 LINK FAILED"; exit 1; }
 
   echo "== javac (ecj) =="
-  CP_ARGS="-classpath $PLAT:$BT/core-lambda-stubs.jar"
+  CP="$PLAT:$BT/core-lambda-stubs.jar:$GOOGLE_CP"
   if [ "$STORE" = "bazaar" ]; then
-    # compile against the SDK classes so MainActivity/StoreUpdateHelper link
-    CP_ARGS="-classpath $PLAT:$BT/core-lambda-stubs.jar:$STORE_DIR/aarwork/classes.jar:$STORE_DIR/core.jar:$STORE_DIR/core-ktx.jar:$STORE_DIR/lifecycle-runtime.jar:$STORE_DIR/lifecycle-runtime-ktx.jar:$STORE_DIR/lifecycle-common.jar:$STORE_DIR/coroutines.jar:$STORE_DIR/kotlin-stdlib.jar:$STORE_DIR/annotation.jar"
+    CP="$CP:$STORE_DIR/aarwork/classes.jar:$STORE_DIR/core.jar:$STORE_DIR/core-ktx.jar:$STORE_DIR/lifecycle-runtime.jar:$STORE_DIR/lifecycle-runtime-ktx.jar:$STORE_DIR/lifecycle-common.jar:$STORE_DIR/coroutines.jar:$STORE_DIR/kotlin-stdlib.jar:$STORE_DIR/annotation.jar:$STORE_DIR/arch-core-common.jar"
   fi
+  for j in $GOOGLE_JARS; do CP="$CP:$j"; done
   java -jar "$ECJ" -nowarn \
     -source 1.8 -target 1.8 \
     -bootclasspath "$PLAT" \
-    $CP_ARGS \
+    -classpath "$CP" \
     -d classes \
     gen/ir/irovan/meet/R.java \
     $COMMON_SRCS \
@@ -89,23 +144,24 @@ build_one() {
 
   echo "== d8 (dex, minApi 24) =="
   D8_INPUTS=$(find classes -name '*.class')
+  # one --classpath flag per jar (r8 does not split colon-joined paths)
+  D8_CP_ARGS=""
+  for c in ${GOOGLE_CP//:/ }; do D8_CP_ARGS="$D8_CP_ARGS --classpath $c"; done
   if [ "$STORE" = "bazaar" ]; then
-    # app classes + SDK + runtime deps, all dexed into the APK
-    D8_CP="--lib $PLAT --classpath $STORE_DIR/core.jar --classpath $STORE_DIR/core-ktx.jar --classpath $STORE_DIR/lifecycle-runtime.jar --classpath $STORE_DIR/lifecycle-runtime-ktx.jar --classpath $STORE_DIR/lifecycle-common.jar --classpath $STORE_DIR/arch-core-common.jar --classpath $STORE_DIR/annotation.jar --classpath $STORE_DIR/coroutines.jar --classpath $STORE_DIR/kotlin-stdlib.jar"
-    D8_INPUTS="$D8_INPUTS \
-      $STORE_DIR/aarwork/classes.jar \
-      $STORE_DIR/kotlin-stdlib.jar \
-      $STORE_DIR/coroutines.jar \
+    D8_CP_ARGS="$D8_CP_ARGS --classpath $STORE_DIR/aarwork/classes.jar --classpath $STORE_DIR/coroutines.jar --classpath $STORE_DIR/kotlin-stdlib.jar"
+    BAZAAR_JARS="$STORE_DIR/aarwork/classes.jar \
       $STORE_DIR/core.jar \
       $STORE_DIR/core-ktx.jar \
       $STORE_DIR/lifecycle-runtime.jar \
       $STORE_DIR/lifecycle-runtime-ktx.jar \
       $STORE_DIR/lifecycle-common.jar \
-      $STORE_DIR/arch-core-common.jar \
-      $STORE_DIR/annotation.jar"
-    "$BT/d8" --release $D8_CP --min-api 24 --output "$OUT/dexdir" $D8_INPUTS
+      $STORE_DIR/arch-core-common.jar"
+    # kotlin-stdlib / coroutines / annotation already come from google-sdk
+    "$BT/d8" --release --lib "$PLAT" $D8_CP_ARGS --min-api 24 --output "$OUT/dexdir" \
+      $D8_INPUTS $GOOGLE_JARS $BAZAAR_JARS
   else
-    "$BT/d8" --release --lib "$PLAT" --min-api 24 --output "$OUT/dexdir" $D8_INPUTS
+    "$BT/d8" --release --lib "$PLAT" $D8_CP_ARGS --min-api 24 --output "$OUT/dexdir" \
+      $D8_INPUTS $GOOGLE_JARS
   fi
   ls "$OUT/dexdir"/*.dex >/dev/null || { echo "D8 FAILED"; exit 1; }
 
