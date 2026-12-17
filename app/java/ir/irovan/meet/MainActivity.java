@@ -77,6 +77,8 @@ public class MainActivity extends Activity {
     FrameLayout root;
     LinearLayout offlineCard;
     LinearLayout offlineBar;
+    LinearLayout loadFailCard;
+    Runnable loadFailAuto;
     LinearLayout vpnBar;
     boolean offlineShown;
     boolean vpnShown;
@@ -118,6 +120,7 @@ public class MainActivity extends Activity {
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, String url) {
                 if (url != null) {
+                    if (loadFailCard != null) loadFailCard.setVisibility(View.GONE);
                     // the OAuth return deep link from the system browser
                     if (url.startsWith("irovan://")) { handleGoogleReturn(url); return true; }
                     Uri u = Uri.parse(url);
@@ -135,6 +138,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView v, String u) {
+                if (loadFailCard != null) loadFailCard.setVisibility(View.GONE);
                 // inject the Google sign-in token into the app's local storage
                 if (pendingToken != null && !tokenInjected && u != null && u.startsWith("https://irovanai.cv")) {
                     tokenInjected = true;
@@ -152,6 +156,11 @@ public class MainActivity extends Activity {
                         if (!isOnline() && offlineCard != null) {
                             offlineCard.setVisibility(View.VISIBLE);
                             web.setVisibility(View.INVISIBLE);
+                        } else if (isOnline() && loadFailCard != null
+                                && offlineCard != null && offlineCard.getVisibility() != View.VISIBLE) {
+                            // network is fine but the page itself failed (server
+                            // error, blocked request, ...) -> offer a retry
+                            showLoadFailCard();
                         }
                     }}, 500);
                 }
@@ -457,6 +466,57 @@ public class MainActivity extends Activity {
         cp.rightMargin = dp(24);
         root.addView(offlineCard, cp);
 
+        // recovery card for "network is fine but the page will not load":
+        // server outage, blocked request, stuck loader, ... — the web loader
+        // also calls AndroidIromeet.loadFail() when it gives up
+        loadFailCard = new LinearLayout(this);
+        loadFailCard.setOrientation(LinearLayout.VERTICAL);
+        loadFailCard.setGravity(Gravity.CENTER);
+        GradientDrawable lfBg = new GradientDrawable();
+        lfBg.setColor(0xF60F172A);
+        lfBg.setCornerRadius(dp(24));
+        loadFailCard.setBackground(lfBg);
+        loadFailCard.setPadding(dp(28), dp(28), dp(28), dp(28));
+
+        TextView lf1 = new TextView(this);
+        lf1.setText("ارتباط برقرار نشد");
+        lf1.setTextColor(0xFFFFFFFF);
+        lf1.setTextSize(19);
+        lf1.setTypeface(null, android.graphics.Typeface.BOLD);
+        lf1.setPadding(0, dp(6), 0, dp(6));
+        loadFailCard.addView(lf1);
+
+        TextView lf2 = new TextView(this);
+        lf2.setText("صفحه بارگذاری نشد. به‌زودی خودمان دوباره تلاش می‌کنیم؛ یا همین حالا دکمه را بزنید.");
+        lf2.setTextColor(0xFFCBD5E1);
+        lf2.setTextSize(14);
+        lf2.setGravity(Gravity.CENTER);
+        loadFailCard.addView(lf2);
+
+        Button lfRetry = new Button(this);
+        lfRetry.setText("تلاش دوباره");
+        lfRetry.setTextColor(0xFFFFFFFF);
+        lfRetry.setTextSize(15);
+        lfRetry.setAllCaps(false);
+        GradientDrawable lfrb = new GradientDrawable();
+        lfrb.setColor(0xFF2563EB);
+        lfrb.setCornerRadius(dp(14));
+        lfRetry.setBackground(lfrb);
+        lfRetry.setPadding(dp(24), dp(2), dp(24), dp(2));
+        LinearLayout.LayoutParams lfrp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lfrp.topMargin = dp(18);
+        lfRetry.setLayoutParams(lfrp);
+        lfRetry.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { retryLoad(); } });
+        loadFailCard.addView(lfRetry);
+
+        loadFailCard.setVisibility(View.GONE);
+        FrameLayout.LayoutParams lfp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        lfp.leftMargin = dp(24);
+        lfp.rightMargin = dp(24);
+        root.addView(loadFailCard, lfp);
+
         setContentView(root);
     }
 
@@ -501,6 +561,7 @@ public class MainActivity extends Activity {
                 try { web.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT); } catch (Exception e) {}
                 offlineBar.setVisibility(View.GONE);
                 offlineCard.setVisibility(View.GONE);
+                if (loadFailCard != null) loadFailCard.setVisibility(View.GONE);
                 web.setVisibility(View.VISIBLE);
                 try { web.reload(); } catch (Exception e) {}
             }
@@ -523,6 +584,31 @@ public class MainActivity extends Activity {
             }
         } catch (Exception e) {}
         return false;
+    }
+
+    // page failed while the network is up — show the native recovery card and
+    // schedule ONE automatic reload after 10 s (repeats only if it fails again)
+    void showLoadFailCard() {
+        if (loadFailCard == null || offlineCard == null) return;
+        if (offlineCard.getVisibility() == View.VISIBLE) return; // offline card has priority
+        loadFailCard.setVisibility(View.VISIBLE);
+        if (loadFailAuto == null) loadFailAuto = new Runnable() { public void run() {
+            if (loadFailCard != null && loadFailCard.getVisibility() == View.VISIBLE) {
+                try { web.reload(); } catch (Exception e) {}
+            }
+        }};
+        ui.removeCallbacks(loadFailAuto);
+        ui.postDelayed(loadFailAuto, 10000);
+    }
+
+    void retryLoad() {
+        if (loadFailCard != null) loadFailCard.setVisibility(View.GONE);
+        if (loadFailAuto != null) ui.removeCallbacks(loadFailAuto);
+        if (!isOnline()) {
+            Toast.makeText(this, "هنوز اینترنت وصل نیست — لطفاً اول اینترنت را روشن کنید", Toast.LENGTH_LONG).show();
+            return;
+        }
+        try { web.reload(); } catch (Exception e) {}
     }
 
     void onRetry() {
@@ -696,6 +782,11 @@ public class MainActivity extends Activity {
                     nm.notify((int) (System.currentTimeMillis() % 100000), n);
                 } catch (Exception e) {}
             }});
+        }
+
+        @JavascriptInterface
+        public void loadFail() {
+            ui.post(new Runnable() { public void run() { showLoadFailCard(); }});
         }
 
         @JavascriptInterface
