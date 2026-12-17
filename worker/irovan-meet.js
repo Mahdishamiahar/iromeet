@@ -6503,10 +6503,20 @@ async function init() {
     try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
     API.setToken(gTokMatch[1]);
   }
+  // #admin / #panel deep link -> open admin panel after auth check
+  if (/^#(admin|panel)/.test(location.hash || "")) {
+    try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
+    pendingPage = "admin";
+  }
   if (API.token) {
     const r = await API.req("/api/user/profile");
     if (r.ok) currentUser = r.user;
     else API.setToken("");
+  }
+  // Direct admin-panel link: https://irovanai.cv/#admin
+  if (pendingPage === "admin") {
+    if (currentUser && currentUser.role === "admin") { navigate("admin"); startPresence(); return; }
+    if (!currentUser) { currentPage = "login"; toast(i18n.lang === "fa" ? "برای ورود به پنل ادمین وارد حساب شوید" : "Sign in to open the admin panel"); }
   }
   if (autoRejoinMeeting()) return; // refresh inside a meeting -> straight back into it
   render();
