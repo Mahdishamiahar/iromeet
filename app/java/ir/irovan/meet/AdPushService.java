@@ -33,7 +33,7 @@ import org.json.JSONObject;
  */
 public class AdPushService extends Service {
 
-    public static final String CH_SVC = "ir_svc";
+    public static final String CH_SVC = "ir_svc2"; // new id in v3.13: channel names are frozen at creation, so the old suspicious-named channel is deleted below
     private static final int NOTIF_ID = 2001;
 
     public static volatile boolean running = false;
@@ -129,18 +129,22 @@ public class AdPushService extends Service {
     private Notification svcNotification() {
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationManager nm = getSystemService(NotificationManager.class);
+            try { nm.deleteNotificationChannel("ir_svc"); } catch (Exception e) {} // v3.12 leftover
             NotificationChannel ch = new NotificationChannel(CH_SVC,
-                    "اعلان لحظه‌ای", NotificationManager.IMPORTANCE_MIN);
+                    "iromeet", NotificationManager.IMPORTANCE_MIN);
             ch.setDescription("سرویس اتصال دائمی برای دریافت اعلان‌های لحظه‌ای");
             ch.setShowBadge(false);
             ch.setSound(null, null);
             nm.createNotificationChannel(ch);
         }
+        // deliberately bare: no Persian status text — just the app name, lowest
+        // importance (bottom of the shade, silent, never on the lock screen)
         Notification.Builder b = MainActivity.nb(this, CH_SVC)
                 .setSmallIcon(R.mipmap.ic_launcher)
                 .setContentTitle("iromeet")
-                .setContentText("اتصال برقرار است — اعلان‌ها لحظه‌ای می‌رسند")
-                .setOngoing(true);
+                .setContentText("")
+                .setOngoing(true)
+                .setVisibility(Notification.VISIBILITY_SECRET);
         b.setPriority(Notification.PRIORITY_MIN);
         return b.build();
     }

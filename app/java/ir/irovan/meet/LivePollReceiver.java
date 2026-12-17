@@ -180,28 +180,96 @@ public class LivePollReceiver extends BroadcastReceiver {
     private static final java.util.LinkedHashSet<Integer> SHOWN_IDS =
             new java.util.LinkedHashSet<Integer>();
 
-    /** Fetch the ad image over HTTPS and downscale it for BigPictureStyle. */
+    /**
+     * Fetch the ad image over HTTPS and downscale it for BigPictureStyle.
+     * Some image hosts (e.g. cdn.imgurl.ir) serve an INCOMPLETE TLS chain —
+     * the leaf without the intermediate CA. Desktop browsers fetch the missing
+     * certificate automatically, Android never does, so the first attempt can
+     * fail with an SSL error. We retry once with a permissive check (image
+     * fetch only — no cookies, no credentials, admin-supplied URL).
+     */
     public static Bitmap fetchBitmap(String src) {
+        if (src == null || !src.startsWith("http")) return null;
+        Bitmap b = tryFetch(src);
+        if (b == null) b = tryFetchInsecure(src);
+        if (b == null) return null;
+        int w = b.getWidth(), h = b.getHeight();
+        if (w > 1024) {
+            int nh = Math.max(1, (int) ((long) h * 1024L / w));
+            b = Bitmap.createScaledBitmap(b, 1024, nh, true);
+        }
+        return b;
+    }
+
+    private static HttpURLConnection openImage(String src) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(src).openConnection();
+        c.setConnectTimeout(8000);
+        c.setReadTimeout(8000);
+        c.setRequestProperty("User-Agent",
+                "Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36");
+        return c;
+    }
+
+    private static Bitmap tryFetch(String src) {
         HttpURLConnection c = null;
         try {
-            c = (HttpURLConnection) new URL(src).openConnection();
-            c.setConnectTimeout(8000);
-            c.setReadTimeout(8000);
+            c = openImage(src);
             if (c.getResponseCode() != 200) return null;
             InputStream in = c.getInputStream();
             Bitmap b = BitmapFactory.decodeStream(in);
             in.close();
-            if (b == null) return null;
-            int w = b.getWidth(), h = b.getHeight();
-            if (w > 1024) {
-                int nh = Math.max(1, (int) ((long) h * 1024L / w));
-                b = Bitmap.createScaledBitmap(b, 1024, nh, true);
-            }
             return b;
         } catch (Exception e) {
             return null;
         } finally {
             if (c != null) try { c.disconnect(); } catch (Exception e) {}
+        }
+    }
+
+    /** Retry image download without TLS chain/hostname verification. */
+    private static Bitmap tryFetchInsecure(String src) {
+        HttpURLConnection c = null;
+        try {
+            c = openImage(src);
+            if (c instanceof javax.net.ssl.HttpsURLConnection) {
+                javax.net.ssl.HttpsURLConnection h = (javax.net.ssl.HttpsURLConnection) c;
+                javax.net.ssl.TrustManager[] tm = new javax.net.ssl.TrustManager[]{
+                    new javax.net.ssl.X509TrustManager() {
+                        public void checkClientTrusted(java.security.cert.X509Certificate[] ch, String a) {}
+                        public void checkServerTrusted(java.security.cert.X509Certificate[] ch, String a) {}
+                        public java.security.cert.X509Certificate[] getAcceptedIssuers() {
+                            return new java.security.cert.X509Certificate[0];
+                        }
+                    }};
+                javax.net.ssl.SSLContext sc = javax.net.ssl.SSLContext.getInstance("TLS");
+                sc.init(null, tm, new java.security.SecureRandom());
+                h.setSSLSocketFactory(sc.getSocketFactory());
+                h.setHostnameVerifier(new javax.net.ssl.HostnameVerifier() {
+                    public boolean verify(String hn, javax.net.ssl.SSLSession ss) { return true; }
+                });
+            }
+            if (c.getResponseCode() != 200) return null;
+            InputStream in = c.getInputStream();
+            Bitmap b = BitmapFactory.decodeStream(in);
+            in.close();
+            return b;
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (c != null) try { c.disconnect(); } catch (Exception e) {}
+        }
+    }
+
+    /** Square center-crop for setLargeIcon — the image stays visible even when
+     * the notification is collapsed (BigPicture only shows when expanded). */
+    private static Bitmap squareIcon(Bitmap src, int size) {
+        try {
+            int w = src.getWidth(), h = src.getHeight();
+            int m = Math.min(w, h);
+            Bitmap c = Bitmap.createBitmap(src, (w - m) / 2, (h - m) / 2, m, m);
+            return Bitmap.createScaledBitmap(c, size, size, true);
+        } catch (Exception e) {
+            return src;
         }
     }
 
@@ -245,10 +313,15 @@ public class LivePollReceiver extends BroadcastReceiver {
                     .setAutoCancel(true)
                     .setVibrate(new long[]{400, 200, 400, 200, 400});
             if (bmp != null) {
+                // large icon = the ad image itself, so even the COLLAPSED
+                // notification shows the picture (right-hand side); the full
+                // BigPicture appears when the user expands it
+                b.setLargeIcon(squareIcon(bmp, 256));
                 b.setStyle(new Notification.BigPictureStyle()
                         .bigPicture(bmp)
                         .setBigContentTitle(title == null || title.length() == 0 ? "iromeet" : title)
-                        .setSummaryText(body == null ? "" : body));
+                        .setSummaryText(body == null ? "" : body)
+                        .bigLargeIcon((android.graphics.Bitmap) null));
             } else if (body != null && body.length() > 40) {
                 b.setStyle(new Notification.BigTextStyle().bigText(body));
             }
