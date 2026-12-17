@@ -1649,7 +1649,7 @@ export class UserHub {
       const uid = url.searchParams.get("user_id") || "";
       if (!uid) return new Response("no user", { status: 400 });
       const pair = new WebSocketPair();
-      this.state.acceptWebSocket(pair[1], uid);
+      this.state.acceptWebSocket(pair[1], [uid]);
       return new Response(null, { status: 101, webSocket: pair[0] });
     }
 
@@ -1658,7 +1658,7 @@ export class UserHub {
       try { ({ userIds, payload } = await request.json()); } catch (e) {}
       const delivered = new Set();
       for (const uid of (userIds || [])) {
-        for (const ws of this.state.getWebSockets(uid)) {
+        for (const ws of this.state.getWebSockets([uid])) {
           try { ws.send(JSON.stringify(payload)); delivered.add(uid); } catch (e) {}
         }
       }
@@ -1691,16 +1691,20 @@ export default {
     if (request.headers.get("Upgrade") === "websocket") {
       // Live-notify hub socket (open apps; broadcast + live events)
       if (path === "/ws-hub/") {
-        const hubIp = request.headers.get("CF-Connecting-IP") || "?";
-        if (!rateLimit("hubs:" + hubIp, 60, 60000)) return new Response("Too many connections", { status: 429 });
-        const reqUrl = new URL(request.url);
-        const hubUser = await getUser(env, getSession(request) || reqUrl.searchParams.get("token") || "");
-        if (!hubUser) return new Response("unauthorized", { status: 401 });
-        const trusted = new URL(request.url);
-        trusted.searchParams.delete("token");
-        trusted.searchParams.set("user_id", hubUser.id);
-        const hubStub = env.HUB.get(env.HUB.idFromName("hub"));
-        return hubStub.fetch(new Request(trusted.toString(), request));
+        try {
+          const hubIp = request.headers.get("CF-Connecting-IP") || "?";
+          if (!rateLimit("hubs:" + hubIp, 60, 60000)) return new Response("Too many connections", { status: 429 });
+          const reqUrl = new URL(request.url);
+          const hubUser = await getUser(env, getSession(request) || reqUrl.searchParams.get("token") || "");
+          if (!hubUser) return new Response("unauthorized", { status: 401 });
+          const trusted = new URL(request.url);
+          trusted.searchParams.delete("token");
+          trusted.searchParams.set("user_id", hubUser.id);
+          const hubStub = env.HUB.get(env.HUB.idFromName("hub"));
+          return await hubStub.fetch(new Request(trusted.toString(), request));
+        } catch (e) {
+          return new Response("HUB-DEBUG: " + String(e && e.stack || e), { status: 500, headers: { "Content-Type": "text/plain" } });
+        }
       }
       const wsMatch = path.match(/^\/ws\/([A-Z0-9]+)$/);
       if (wsMatch) {
@@ -3017,7 +3021,7 @@ async function doLogin() {
   btnLoad(btn, true);
   const r = await API.req("/api/auth/login", "POST", { email, password: pass });
   btnLoad(btn, false);
-  if (r.ok) { API.setToken(r.token); currentUser = r.user; toast(i18n.lang==="fa"?"خوش آمدید":"Welcome"); { const pp = pendingPage; pendingPage = null; navigate(pp || "dashboard"); } }
+  if (r.ok) { API.setToken(r.token); currentUser = r.user; toast(i18n.lang==="fa"?"خوش آمدید":"Welcome"); { const pp = pendingPage; pendingPage = null; navigate(pp || "dashboard"); } setTimeout(bcConnect, 600); }
   else err.textContent = r.error;
 }
 
@@ -3031,7 +3035,7 @@ async function doRegister() {
   btnLoad(btn, true);
   const r = await API.req("/api/auth/register", "POST", { name, email, password: pass });
   btnLoad(btn, false);
-  if (r.ok) { API.setToken(r.token); currentUser = r.user; toast(i18n.lang==="fa"?"ثبت‌نام موفق":"Registered"); { const pp = pendingPage; pendingPage = null; navigate(pp || "dashboard"); } }
+  if (r.ok) { API.setToken(r.token); currentUser = r.user; toast(i18n.lang==="fa"?"ثبت‌نام موفق":"Registered"); { const pp = pendingPage; pendingPage = null; navigate(pp || "dashboard"); } setTimeout(bcConnect, 600); }
   else err.textContent = r.error;
 }
 
@@ -7103,6 +7107,7 @@ function bcCheckMissed() {
 setTimeout(bcCheckMissed, 4000);
 setInterval(bcCheckMissed, 180000);
 setInterval(bcConnect, 30000);
+setTimeout(bcConnect, 1200); // connect the hub as soon as init() has the user, not 30s in
 // keep the native side's session in sync so the offline poll works after login
 var bcSyncTok = null;
 function bcSyncIdentity() {
