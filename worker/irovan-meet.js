@@ -5704,11 +5704,9 @@ async function initDashboard() {
 // ==================== Profile ====================
 function renderProfile() {
   var fa = i18n.lang === "fa";
-  var dark = localStorage.getItem("irovan_theme") === "dark";
   var dir = fa ? "rtl" : "ltr";
+  // Language and theme now live in the Settings page only
   var prefs =
-    settingRow(fa ? "زبان" : "Language", '<button class="btn-h" onclick="toggleLang()">' + (fa ? "فارسی" : "English") + '</button>') +
-    settingRow(fa ? "حالت نمایش" : "Theme", '<button class="btn-h" onclick="toggleTheme()">' + (dark ? SVG.moon + (fa ? " تاریک" : " Dark") : SVG.sun + (fa ? " روشن" : " Light")) + '</button>') +
     (window.__installEv ? settingRow(fa ? "نصب برنامه" : "Install app", '<button class="btn-h primary" onclick="installApp()">' + (fa ? "نصب" : "Install") + '</button>') : "");
   if (!currentUser) {
     return renderHeader() +
@@ -6318,13 +6316,13 @@ function settingRow(label, control) {
 }
 
 function renderSettingsPage() {
-  if (!currentUser) { navigate("login"); return ""; }
+  // Settings (language, theme, devices) works for signed-out users too
   const fa = i18n.lang === "fa";
   return renderHeader() +
     '<div class="page active" dir="' + (fa ? "rtl" : "ltr") + '"><div class="auth-page"><div class="auth-card wide">' +
     '<h2>' + i18n.t("settings") + '</h2><p class="sub">' + (fa ? "ظاهر، زبان و دستگاه‌های جلسه" : "Appearance, language and devices") + '</p>' +
     settingRow(fa ? "زبان" : "Language", '<button class="btn-h" onclick="toggleLang()">' + (fa ? "فارسی" : "English") + '</button>') +
-    settingRow(fa ? "حالت نمایش" : "Theme", '<button class="btn-h" onclick="toggleTheme()">' + (localStorage.getItem("irovan_theme") === "dark" ? SVG.moon : SVG.sun) + '</button>') +
+    settingRow(fa ? "حالت نمایش" : "Theme", '<button class="btn-h" onclick="toggleTheme()">' + (localStorage.getItem("irovan_theme") === "dark" ? SVG.moon + (fa ? " تاریک" : " Dark") : SVG.sun + (fa ? " روشن" : " Light")) + '</button>') +
     settingRow(fa ? "دوربین" : "Camera", '<select class="device-select" id="setCam" style="margin:0;width:200px" onchange="setPref(\\'cam\\',this.value)"></select>') +
     settingRow(fa ? "میکروفون" : "Microphone", '<select class="device-select" id="setMic" style="margin:0;width:200px" onchange="setPref(\\'mic\\',this.value)"></select>') +
     '<p style="font-size:12px;color:var(--text-muted);margin-top:12px">' +
