@@ -39,6 +39,7 @@ if [ -z "$STORES" ]; then STORES="bazaar myket"; fi
 
 COMMON_SRCS="java/ir/irovan/meet/MainActivity.java \
   java/ir/irovan/meet/UploadProvider.java \
+  java/ir/irovan/meet/ScreenShareService.java \
   java/ir/irovan/meet/GoogleNativeSignIn.java \
   java/ir/irovan/meet/MeetingService.java \
   java/ir/irovan/meet/IncomingCallActivity.java \
@@ -83,8 +84,8 @@ done
 
 build_one() {
   STORE="$1"
-  VER=3.14
-  VCODE=27
+  VER=3.15
+  VCODE=28
   OUT=$HERE/../build/$STORE
   FLAVOR=$APP/java-$STORE
   echo ""

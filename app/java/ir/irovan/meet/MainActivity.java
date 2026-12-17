@@ -29,6 +29,7 @@ import android.telecom.DisconnectCause;
 import android.telecom.PhoneAccount;
 import android.telecom.PhoneAccountHandle;
 import android.telecom.TelecomManager;
+import android.media.projection.MediaProjectionManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
@@ -103,6 +104,11 @@ public class MainActivity extends Activity {
     ValueCallback<Uri[]> filePathCallback;
     Uri cameraTmpUri; // camera output file (UploadProvider content URI)
     static final int FILE_CHOOSER_CODE = 3001;
+
+    // v3.15: native screen sharing (WebView has no getDisplayMedia)
+    static final int SCREEN_PROJ_CODE = 3002;
+    static int projResultCode;       // MediaProjection consent result
+    static Intent projData;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -302,6 +308,16 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == SCREEN_PROJ_CODE) {
+            if (res != RESULT_OK || data == null) return; // user denied the consent dialog
+            projResultCode = res;
+            projData = new Intent(data); // private copy of the consent result
+            try {
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(new Intent(this, ScreenShareService.class));
+                else startService(new Intent(this, ScreenShareService.class));
+            } catch (Exception e) {}
+            return;
+        }
         if (req != FILE_CHOOSER_CODE || filePathCallback == null) return;
         ValueCallback<Uri[]> cb = filePathCallback;
         filePathCallback = null;
@@ -325,6 +341,18 @@ public class MainActivity extends Activity {
         }
         cameraTmpUri = null;
         cb.onReceiveValue(out);
+    }
+
+    /** Tell the web app (if a meeting is open) that native screen sharing ended. */
+    static void notifyScreenStopped() {
+        final MainActivity m = inst;
+        if (m == null || m.web == null) return;
+        m.ui.post(new Runnable() { public void run() {
+            try {
+                m.web.evaluateJavascript(
+                    "try{window.dispatchEvent(new CustomEvent('ir-native-screen-stop'))}catch(e){}", null);
+            } catch (Exception e) {}
+        }});
     }
 
     @Override
@@ -987,6 +1015,31 @@ public class MainActivity extends Activity {
                 }
             }});
         }
+
+        // v3.15: native screen sharing (WebView has no getDisplayMedia).
+        // startScreenShare() opens the system consent dialog; when granted,
+        // ScreenShareService mirrors the screen to a loopback HTTP server and
+        // the web app reads /frame.jpg into a canvas.captureStream() track.
+        @JavascriptInterface
+        public void startScreenShare() {
+            ui.post(new Runnable() { public void run() {
+                try {
+                    MediaProjectionManager mpm = (MediaProjectionManager)
+                            getSystemService(MEDIA_PROJECTION_SERVICE);
+                    startActivityForResult(mpm.createScreenCaptureIntent(), SCREEN_PROJ_CODE);
+                } catch (Exception e) {}
+            }});
+        }
+
+        @JavascriptInterface
+        public void stopScreenShare() {
+            Intent i = new Intent(MainActivity.this, ScreenShareService.class);
+            i.setAction("stop");
+            try { startService(i); } catch (Exception e) {}
+        }
+
+        @JavascriptInterface
+        public int screenPort() { return ScreenShareService.port; }
 
         @JavascriptInterface
         public void openExternal(final String url) {

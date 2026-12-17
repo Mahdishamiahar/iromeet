@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Cleartext is denied everywhere EXCEPT the loopback interface: the native
+  screen-share frames are served by ScreenShareService on 127.0.0.1 and the
+  page (https) reads them into a canvas for canvas.captureStream().
+  127.0.0.1 is a "potentially trustworthy" origin per spec, so the mixed
+  content check allows it; this config satisfies the cleartext check.
+-->
+<network-security-config>
+  <base-config cleartextTrafficPermitted="false" />
+  <domain-config cleartextTrafficPermitted="true">
+    <domain includeSubdomains="false">127.0.0.1</domain>
+    <domain includeSubdomains="false">localhost</domain>
+  </domain-config>
+</network-security-config>

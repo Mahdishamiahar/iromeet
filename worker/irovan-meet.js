@@ -10,7 +10,7 @@ function json(data, status = 200, extra = {}) {
 // Content-Security-Policy for the app page: only our own origin plus the
 // third parties the app really uses (Cloudflare RTC/TURN, pdf.js, MediaPipe,
 // video embeds). Blocks any injected external script and most exfiltration.
-const _CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob:; font-src 'self'; connect-src 'self' wss: https://rtc.live.cloudflare.com https://turn.cloudflare.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://cloudflareinsights.com https://static.cloudflareinsights.com; worker-src 'self' blob: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; frame-src https://www.youtube-nocookie.com https://www.aparat.com https://www.instagram.com; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'";
+const _CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http://127.0.0.1:* http://localhost:*; media-src 'self' data: blob:; font-src 'self'; connect-src 'self' wss: https://rtc.live.cloudflare.com https://turn.cloudflare.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://cloudflareinsights.com https://static.cloudflareinsights.com http://127.0.0.1:* http://localhost:*; worker-src 'self' blob: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; frame-src https://www.youtube-nocookie.com https://www.aparat.com https://www.instagram.com; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'";
 
 function genId(len = 8) {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -5102,6 +5102,8 @@ async function stopScreenShare() {
   if (!meetingState.screenStream) return;
   const stream = meetingState.screenStream;
   meetingState.screenStream = null;
+  // inside the Android app: stop the native MediaProjection service too
+  try { if (window.AndroidIromeet && AndroidIromeet.stopScreenShare) AndroidIromeet.stopScreenShare(); } catch(e) {}
   stream.getTracks().forEach(function(t) { t.onended = null; t.stop(); });
   const cam = meetingState.localStream ? meetingState.localStream.getVideoTracks()[0] : null;
   await setOutgoingVideo(cam || null);
@@ -5110,13 +5112,77 @@ async function stopScreenShare() {
   setScreenButton(false);
 }
 
+// v3.15: native screen sharing inside the Android app. The WebView has no
+// getDisplayMedia, so the app mirrors the screen through MediaProjection into
+// a loopback HTTP server (http://127.0.0.1:<port>/frame.jpg, latest JPEG).
+// We pull frames into a <canvas> and expose canvas.captureStream() as the
+// screen track — the whole meeting pipeline (replaceTrack) stays untouched.
+// The app dispatches 'ir-native-screen-stop' when sharing ends (user stops it
+// from the system cast notification, or the service is killed).
+function irNativeScreenStream() {
+  return new Promise(function(resolve, reject) {
+    if (!window.AndroidIromeet || !AndroidIromeet.startScreenShare) return reject(new Error("no bridge"));
+    var done = false;
+    var poll = setInterval(function() {
+      var port = 0;
+      try { port = AndroidIromeet.screenPort(); } catch(e) {}
+      if (port > 0) {
+        finish();
+        var base = "http://127.0.0.1:" + port;
+        var canvas = document.createElement("canvas");
+        var ctx = canvas.getContext("2d");
+        var img = new Image();
+        img.crossOrigin = "anonymous"; // loopback server sends CORS: * — keeps the canvas untainted
+        var live = true;
+        function next() { if (live) img.src = base + "/frame.jpg?t=" + Date.now(); }
+        img.onload = function() {
+          if (img.naturalWidth > 0 && (canvas.width !== img.naturalWidth || canvas.height !== img.naturalHeight)) {
+            canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
+          }
+          if (img.naturalWidth > 0) ctx.drawImage(img, 0, 0);
+          setTimeout(next, 66); // ~15 fps pull; WebRTC itself runs at captureStream(15)
+        };
+        img.onerror = function() { setTimeout(next, 250); };
+        next();
+        var stream = canvas.captureStream(15);
+        window.addEventListener("ir-native-screen-stop", function() {
+          live = false;
+          stream.getVideoTracks().forEach(function(t) {
+            try { t.enabled = false; t.stop(); } catch(e) {}
+            try { if (t.onended) t.onended(); } catch(e) {}
+          });
+        }, { once: true });
+        resolve(stream);
+      }
+    }, 250);
+    var to = setTimeout(function() { finish(); reject(new Error("timeout")); }, 90000);
+    function finish() { if (done) return; done = true; clearInterval(poll); clearTimeout(to); }
+    AndroidIromeet.startScreenShare();
+  });
+}
+
 async function toggleScreenShare() {
   if (meetingState.screenStream) { await stopScreenShare(); return; }
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+  var stream = null;
+  if (window.AndroidIromeet && AndroidIromeet.startScreenShare) {
+    // Android app: native MediaProjection path (WebView has no getDisplayMedia)
+    try {
+      stream = await irNativeScreenStream();
+    } catch(e) {
+      return toast(i18n.lang === "fa" ? "اشتراک صفحه لغو شد" : "Screen share cancelled");
+    }
+  } else if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
     return toast(i18n.lang === "fa" ? "مرورگر شما از اشتراک صفحه پشتیبانی نمی‌کند (روی کامپیوتر امتحان کنید)" : "Your browser does not support screen sharing (try a desktop browser)");
+  } else {
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30, max: 30 }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+    } catch(e) {
+      meetingState.screenStream = null;
+      toast(i18n.lang === "fa" ? "اشتراک صفحه لغو شد" : "Screen share cancelled");
+      return;
+    }
   }
-  try {
-    const stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30, max: 30 }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+  {
     const screenTrack = stream.getVideoTracks()[0];
     if (!screenTrack) return;
     meetingState.screenStream = stream;
@@ -5139,9 +5205,6 @@ async function toggleScreenShare() {
     toast(i18n.lang === "fa" ? "اشتراک صفحه شروع شد" : "Screen sharing started");
     // Browser's own "Stop sharing" button
     screenTrack.onended = function() { stopScreenShare(); };
-  } catch(e) {
-    meetingState.screenStream = null;
-    toast(i18n.lang === "fa" ? "اشتراک صفحه لغو شد" : "Screen share cancelled");
   }
 }
 
