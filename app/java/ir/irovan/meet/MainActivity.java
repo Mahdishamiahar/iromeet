@@ -7,6 +7,7 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.content.ClipData;
 import android.content.DialogInterface;
 import android.content.ComponentName;
 import android.content.Intent;
@@ -17,6 +18,7 @@ import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.provider.CallLog;
+import android.provider.MediaStore;
 import android.provider.Settings;
 import android.os.Build;
 import android.os.Bundle;
@@ -32,6 +34,7 @@ import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.ValueCallback;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -45,6 +48,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.File;
 import java.util.ArrayList;
 
 public class MainActivity extends Activity {
@@ -91,6 +95,14 @@ public class MainActivity extends Activity {
     // we store the token here and inject it into the WebView once home has loaded.
     String pendingToken;
     boolean tokenInjected;
+
+    // File uploads from the WebView: <input type="file"> only works when the
+    // WebChromeClient implements onShowFileChooser and the result is relayed
+    // back from onActivityResult. Without this every upload button (avatar,
+    // chat file, presentation file) silently does nothing in the app.
+    ValueCallback<Uri[]> filePathCallback;
+    Uri cameraTmpUri; // camera output file (UploadProvider content URI)
+    static final int FILE_CHOOSER_CODE = 3001;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -191,6 +203,28 @@ public class MainActivity extends Activity {
                     if (!ok.isEmpty()) req.grant(ok.toArray(new String[0])); else req.deny();
                 }});
             }
+
+            // v3.14: enable <input type="file"> — avatar / chat file / presentation uploads
+            @Override
+            public boolean onShowFileChooser(WebView wv, ValueCallback<Uri[]> cb, FileChooserParams params) {
+                if (filePathCallback != null) filePathCallback.onReceiveValue(null);
+                filePathCallback = cb;
+                // the site's camera button (capture="user" avatar input): open
+                // the system camera app directly when we have the permission
+                if (params.isCaptureEnabled() && isImageAccept(params.getAcceptTypes())
+                        && checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                    try {
+                        if (launchCamera()) return true;
+                    } catch (Exception e) { /* no camera app -> fall back to the picker */ }
+                }
+                try {
+                    startActivityForResult(params.createIntent(), FILE_CHOOSER_CODE);
+                    return true;
+                } catch (Exception e) {
+                    filePathCallback = null;
+                    return false;
+                }
+            }
         });
         web.addJavascriptInterface(new Bridge(), "AndroidIromeet");
         buildUi();
@@ -242,6 +276,55 @@ public class MainActivity extends Activity {
     public void onBackPressed() {
         if (web != null && web.canGoBack()) web.goBack();
         else moveTaskToBack(true); // keep the meeting process alive in background
+    }
+
+    /** Open the system camera app; the photo is written into our cache via UploadProvider. */
+    boolean launchCamera() {
+        Uri out = UploadProvider.newCaptureUri();
+        cameraTmpUri = out;
+        Intent cam = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+        cam.putExtra(MediaStore.EXTRA_OUTPUT, out);
+        // some camera apps read the grant from ClipData instead of the extra
+        cam.setClipData(ClipData.newRawUri("photo", out));
+        cam.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        startActivityForResult(cam, FILE_CHOOSER_CODE);
+        return true;
+    }
+
+    static boolean isImageAccept(String[] types) {
+        if (types == null || types.length == 0) return false;
+        for (String t : types) {
+            if (t != null && t.toLowerCase().startsWith("image/")) return true;
+        }
+        return false;
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != FILE_CHOOSER_CODE || filePathCallback == null) return;
+        ValueCallback<Uri[]> cb = filePathCallback;
+        filePathCallback = null;
+        Uri[] out = null;
+        if (res == RESULT_OK) {
+            if (data != null && data.getData() != null) {
+                out = new Uri[] { data.getData() }; // picked from gallery / documents UI
+            } else if (cameraTmpUri != null) {
+                // camera flow: the photo is the cache file the camera app wrote
+                try {
+                    File f = new File(getCacheDir(), "upload");
+                    File[] list = f.listFiles();
+                    if (list != null) for (File c : list) {
+                        if (c.getName().equals(cameraTmpUri.getLastPathSegment()) && c.length() > 0) {
+                            out = new Uri[] { cameraTmpUri };
+                            break;
+                        }
+                    }
+                } catch (Exception e) {}
+            }
+        }
+        cameraTmpUri = null;
+        cb.onReceiveValue(out);
     }
 
     @Override

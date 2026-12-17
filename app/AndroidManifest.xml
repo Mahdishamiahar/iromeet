@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="ir.irovan.meet"
-    android:versionCode="26"
-    android:versionName="3.13">
+    android:versionCode="27"
+    android:versionName="3.14">
 
   <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34"/>
 
@@ -97,5 +97,11 @@
         <action android:name="android.telecom.ConnectionService"/>
       </intent-filter>
     </service>
+    <!-- serves cache files for the WebView camera-capture upload (v3.14) -->
+    <provider
+        android:name=".UploadProvider"
+        android:authorities="ir.irovan.meet.files"
+        android:exported="false"
+        android:grantUriPermissions="true"/>
   </application>
 </manifest>

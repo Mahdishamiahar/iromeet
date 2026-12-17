@@ -38,6 +38,7 @@ if [ -z "$STORES" ]; then STORES="bazaar myket"; fi
 [ -f "$GDIR/kotlin-stdlib.jar" ] || cp "$STORE_DIR/kotlin-stdlib.jar" "$GDIR/kotlin-stdlib.jar"
 
 COMMON_SRCS="java/ir/irovan/meet/MainActivity.java \
+  java/ir/irovan/meet/UploadProvider.java \
   java/ir/irovan/meet/GoogleNativeSignIn.java \
   java/ir/irovan/meet/MeetingService.java \
   java/ir/irovan/meet/IncomingCallActivity.java \
@@ -82,8 +83,8 @@ done
 
 build_one() {
   STORE="$1"
-  VER=3.13
-  VCODE=26
+  VER=3.14
+  VCODE=27
   OUT=$HERE/../build/$STORE
   FLAVOR=$APP/java-$STORE
   echo ""
