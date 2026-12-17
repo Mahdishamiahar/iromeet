@@ -2959,6 +2959,31 @@ async function getRtcConfig() {
 }
 
 let pendingPage = null;
+// ==================== Pretty-path routing ====================
+// Every page has a real URL (e.g. /meeting for جلسه‌های من) so it can be
+// opened, refreshed and shared directly. The server serves the SPA shell for
+// any path; the client maps paths to pages below.
+const PAGE_PATHS = { home: "/", dashboard: "/dashboard", meetings: "/meeting", create: "/create", history: "/history", settings: "/settings", profile: "/profile", login: "/login", register: "/register", admin: "/admin" };
+const PATH_PAGES = {};
+for (const k in PAGE_PATHS) PATH_PAGES[PAGE_PATHS[k]] = k;
+function pageFromPath(path) {
+  let p = (path || "/").split(/[?#]/)[0];
+  if (p.indexOf("/j/") === 0) return "lobby"; // join links are handled by the deep-link code
+  if (p.length > 1) p = p.replace(/\\/+$/, "");
+  return PATH_PAGES[p] || null;
+}
+function syncUrl(page) {
+  const p = PAGE_PATHS[page];
+  if (!p || location.pathname === p) return;
+  try { history.pushState(null, "", p); } catch (e) {}
+}
+window.addEventListener("popstate", function () {
+  if (typeof closePresentStage === "function") closePresentStage();
+  if (currentPage === "meeting") { try { stopRejoinBump(); } catch (e) {} }
+  currentPage = pageFromPath(location.pathname) || "home";
+  render();
+});
+
 function navigate(page, params = {}) {
   if (page === "create" && !currentUser) {
     pendingPage = "create";
@@ -2973,6 +2998,7 @@ function navigate(page, params = {}) {
   if (typeof closePresentStage === "function") closePresentStage();
   if (page !== "meeting" && currentPage === "meeting") { try { stopRejoinBump(); } catch(e) {} }
   currentPage = page;
+  syncUrl(page);
   render(params);
 }
 
@@ -3215,7 +3241,7 @@ function renderLogin() {
   <div class="vauth" dir="\${fa ? "rtl" : "ltr"}">
     <div class="vauth-bar">
       <div class="vauth-brand" onclick="navigate('home')">\${SVG.logo}<span>Irovan Meet</span></div>
-      <a class="vauth-toplink" onclick="navigate('register')">\${fa ? "ثبت‌نام" : "Sign Up"}</a>
+      <a class="vauth-toplink" href="/register" onclick="event.preventDefault();navigate('register')">\${fa ? "ثبت‌نام" : "Sign Up"}</a>
     </div>
     <div class="vauth-box">
       <h1>\${fa ? "جلسه اول شما<br>فقط یک ورود فاصله دارد." : "Your first meeting<br>is just a sign-in away."}</h1>
@@ -3231,7 +3257,7 @@ function renderLogin() {
         <button class="vbtn vbtn-primary" id="loginBtn" onclick="doLogin()">\${i18n.t("signIn")}</button>
         <button class="vbtn vlink-btn" onclick="vAuthToggle(1,false)">\${fa ? "گزینه‌های دیگر" : "Show other options"}</button>
       </div>
-      <p class="vauth-link">\${i18n.t("noAccount")} <a onclick="navigate('register')">\${i18n.t("register")}</a></p>
+      <p class="vauth-link">\${i18n.t("noAccount")} <a href="/register" onclick="event.preventDefault();navigate('register')">\${i18n.t("register")}</a></p>
     </div>
   </div>\`;
 }
@@ -3242,7 +3268,7 @@ function renderRegister() {
   <div class="vauth" dir="\${fa ? "rtl" : "ltr"}">
     <div class="vauth-bar">
       <div class="vauth-brand" onclick="navigate('home')">\${SVG.logo}<span>Irovan Meet</span></div>
-      <a class="vauth-toplink" onclick="navigate('login')">\${fa ? "ورود" : "Log In"}</a>
+      <a class="vauth-toplink" href="/login" onclick="event.preventDefault();navigate('login')">\${fa ? "ورود" : "Log In"}</a>
     </div>
     <div class="vauth-box">
       <h1>\${fa ? "اولین جلسه‌تان<br>فقط یک ثبت‌نام فاصله دارد." : "Your first meeting<br>is just a sign-up away."}</h1>
@@ -3259,7 +3285,7 @@ function renderRegister() {
         <button class="vbtn vbtn-primary" id="regBtn" onclick="doRegister()">\${i18n.t("signUp")}</button>
         <button class="vbtn vlink-btn" onclick="vAuthToggle(2,false)">\${fa ? "گزینه‌های دیگر" : "Show other options"}</button>
       </div>
-      <p class="vauth-link">\${i18n.t("haveAccount")} <a onclick="navigate('login')">\${i18n.t("login")}</a></p>
+      <p class="vauth-link">\${i18n.t("haveAccount")} <a href="/login" onclick="event.preventDefault();navigate('login')">\${i18n.t("login")}</a></p>
     </div>
   </div>\`;
 }
@@ -5709,13 +5735,32 @@ function renderProfile() {
   var prefs =
     (window.__installEv ? settingRow(fa ? "نصب برنامه" : "Install app", '<button class="btn-h primary" onclick="installApp()">' + (fa ? "نصب" : "Install") + '</button>') : "");
   if (!currentUser) {
+    // Friendly signed-out profile: warm welcome + what an account unlocks
+    const perks = fa ? [
+      "جلسه‌های شما ذخیره می‌شوند و همیشه در دسترس‌اند",
+      "تاریخچه و مدت هر جلسه را می‌بینید",
+      "برای هر جلسه لینک اختصاصی می‌گیرید",
+      "دوربین و میکروفون دلخواه‌تان به خاطر سپرده می‌شود"
+    ] : [
+      "Your meetings are saved and always at hand",
+      "See the history and duration of every meeting",
+      "Get a personal link for every meeting",
+      "Your preferred camera and microphone are remembered"
+    ];
+    const perkHtml = perks.map(function (t) {
+      return '<div style="display:flex;align-items:flex-start;gap:9px;padding:7px 0;font-size:13.5px;line-height:1.7;color:var(--text)"><span style="color:var(--blue);font-weight:700;flex:none">✓</span><span>' + t + '</span></div>';
+    }).join("");
+    const avSvg = '<svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>';
     return renderHeader() +
       '<div class="page active" dir="' + dir + '"><div class="auth-page"><div class="auth-card">' +
-      '<h2>' + (fa ? "حساب من" : "My account") + '</h2>' +
-      '<p class="sub">' + (fa ? "برای ایجاد جلسه باید حساب بسازید یا وارد شوید" : "Create an account or sign in to create meetings") + '</p>' +
+      '<div style="width:72px;height:72px;border-radius:50%;margin:0 auto 12px;background:linear-gradient(135deg,#1a73e8,#4285f4);display:flex;align-items:center;justify-content:center;box-shadow:0 8px 24px rgba(26,115,232,.25)">' + avSvg + '</div>' +
+      '<h2 style="text-align:center">' + (fa ? "به Irovan Meet خوش آمدید 👋" : "Welcome to Irovan Meet 👋") + '</h2>' +
+      '<p class="sub">' + (fa ? "با ساختن حساب رایگان، این امکانات برای شما فعال می‌شود" : "Create a free account to unlock all features") + '</p>' +
       '<button class="btn-submit" onclick="navigate(&#39;login&#39;)">' + i18n.t("login") + '</button>' +
       '<button class="btn-submit" style="margin-top:8px;background:var(--bg-input);color:var(--text)" onclick="navigate(&#39;register&#39;)">' + i18n.t("register") + '</button>' +
-      '<div style="margin-top:14px">' + prefs + '</div>' +
+      '<div style="margin-top:16px;border-top:1px solid var(--border-soft);padding-top:8px">' + perkHtml + '</div>' +
+      (prefs ? '<div style="margin-top:8px">' + prefs + '</div>' : "") +
+      '<p class="auth-link">' + (fa ? "زبان و حالت نمایش را در" : "Change language and theme in") + ' <a href="/settings" onclick="event.preventDefault();navigate(&#39;settings&#39;)">' + i18n.t("settings") + '</a> ' + (fa ? "می‌توانید عوض کنید" : "") + '</p>' +
       '</div></div></div>' + floatNav("profile");
   }
   const av = currentUser.avatar
@@ -6481,8 +6526,8 @@ let dmSeen = new Set();
 function floatNav(active) {
   const cur = sessionStorage.getItem("irovan_nav") || active;
   const item = function(key, label, icon) {
-    return '<div class="nav-item' + (cur === key ? ' active' : '') + '" onclick="pickNav(this,&#39;' + key + '&#39;);navigate(&#39;' + key + '&#39;)">' +
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">' + icon + '</svg><span>' + label + '</span></div>';
+    return '<a class="nav-item' + (cur === key ? ' active' : '') + '" href="' + (PAGE_PATHS[key] || "/") + '" onclick="event.preventDefault();pickNav(this,&#39;' + key + '&#39;);navigate(&#39;' + key + '&#39;)" style="text-decoration:none;color:inherit">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">' + icon + '</svg><span>' + label + '</span></a>';
   };
   return '<div class="float-nav">' +
     item("meetings", "جلسه‌ها", '<rect x="2" y="5" width="14" height="14" rx="3"/><path d="M16 10l6-3v10l-6-3"/>') +
@@ -6783,6 +6828,15 @@ async function init() {
   if (pendingPage === "admin") {
     if (currentUser && currentUser.role === "admin") { navigate("admin"); startPresence(); return; }
     if (!currentUser) { currentPage = "login"; toast(i18n.lang === "fa" ? "برای ورود به پنل ادمین وارد حساب شوید" : "Sign in to open the admin panel"); }
+  }
+  // Direct pretty-path links: irovanai.cv/meeting, /settings, /login ... -> open that page
+  if (!pendingPage) {
+    const pg = pageFromPath(location.pathname);
+    if (pg && pg !== "lobby") { // /j/<code> is handled by the deep-link code in attachEvents
+      if ((pg === "create" || pg === "meetings") && !currentUser) { pendingPage = pg; currentPage = "login"; }
+      else if (pg === "admin") currentPage = (currentUser && currentUser.role === "admin") ? "admin" : "home";
+      else currentPage = pg;
+    }
   }
   if (autoRejoinMeeting()) return; // refresh inside a meeting -> straight back into it
   render();
