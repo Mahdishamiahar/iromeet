@@ -3171,41 +3171,95 @@ async function joinByCode() {
   navigate("lobby", { roomId: code });
 }
 
+// ==================== Auth pages (Vercel-style, full screen) ====================
+const VAUTH_CSS = \`<style>
+.vauth{position:fixed;inset:0;z-index:300;background:#000;color:#ededed;display:flex;flex-direction:column;overflow-y:auto;overflow-x:hidden;font-family:inherit;color-scheme:dark;-webkit-tap-highlight-color:transparent}
+.vauth *{box-sizing:border-box}
+.vauth-bar{display:flex;align-items:center;justify-content:space-between;padding:16px clamp(16px,4vw,28px);flex:none}
+.vauth-brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px;color:#fff;cursor:pointer}
+.vauth-brand img{width:30px;height:30px;border-radius:8px}
+.vauth-toplink{padding:9px 20px;border:1px solid #3c3c3c;border-radius:10px;color:#ededed;font-size:14px;font-weight:600;cursor:pointer;background:#000;white-space:nowrap}
+.vauth-toplink:hover{border-color:#666;background:#111}
+.vauth-box{width:100%;max-width:400px;margin:auto;padding:28px 20px calc(40px + env(safe-area-inset-bottom,0px))}
+.vauth-box h1{font-size:clamp(24px,6.4vw,30px);font-weight:800;line-height:1.5;text-align:center;color:#fff;margin:0 0 28px}
+.vauth .auth-error{color:#ff6b6f;font-size:13px;text-align:center;margin-bottom:10px;min-height:18px}
+.vbtn{width:100%;padding:13px 16px;border-radius:12px;border:1px solid #3c3c3c;background:#000;color:#ededed;font-size:15px;font-weight:600;font-family:inherit;display:flex;align-items:center;justify-content:center;gap:10px;cursor:pointer;margin-bottom:12px;transition:background .15s,border-color .15s}
+.vbtn:hover{background:#161616;border-color:#555}
+.vbtn:disabled{opacity:.45;cursor:default}
+.vbtn svg{width:20px;height:20px;flex:none}
+.vbtn-primary{background:#fff;color:#000;border-color:#fff}
+.vbtn-primary:hover{background:#d4d4d4;border-color:#d4d4d4}
+.vlink-btn{background:none;border-color:transparent;color:#a1a1a1}
+.vlink-btn:hover{background:none;border-color:transparent;color:#fff}
+.vfield{margin-bottom:16px}
+.vfield label{display:block;font-size:13px;font-weight:500;color:#888;margin-bottom:8px}
+.vfield input{width:100%;padding:13px 14px;border-radius:10px;background:#0a0a0a;border:1px solid #3c3c3c;color:#fff;font-size:14px;font-family:inherit;outline:none}
+.vfield input:focus{border-color:#fff}
+.vauth-or{display:flex;align-items:center;gap:12px;margin:2px 0 14px;color:#666;font-size:12px}
+.vauth-or::before,.vauth-or::after{content:"";flex:1;height:1px;background:#262626}
+.vauth-link{text-align:center;margin-top:18px;font-size:13.5px;color:#888}
+.vauth-link a{color:#3e8bff;font-weight:600;cursor:pointer}
+</style>\`;
+
+function vAuthToggle(n, showForm) {
+  const s = document.getElementById("vSoc" + n), f = document.getElementById("vForm" + n);
+  if (!s || !f) return;
+  s.style.display = showForm ? "none" : "block";
+  f.style.display = showForm ? "block" : "none";
+  if (showForm) { const inp = f.querySelector("input"); if (inp) setTimeout(function() { inp.focus(); }, 80); }
+}
+
 function renderLogin() {
-  return \`\${renderHeader()}
-  <div class="page active">
-    <div class="auth-page">
-      <div class="auth-card">
-        <h2>\${i18n.t("login")}</h2>
-        <p class="sub">\${i18n.lang==="fa"?"وارد حساب خود شوید":"Sign in to your account"}</p>
-        <div class="auth-error" id="loginErr"></div>
-        <div class="field"><label>\${i18n.t("email")}</label><input type="email" id="loginEmail" placeholder="email@example.com" dir="ltr"></div>
-        <div class="field"><label>\${i18n.t("password")}</label><input type="password" id="loginPass" placeholder="••••••••" dir="ltr"></div>
-        <button class="btn-submit" id="loginBtn" onclick="doLogin()">\${i18n.t("signIn")}</button>
-        <div class="auth-or" id="gOr1" style="display:none"><span>\${i18n.lang==="fa"?"یا":"or"}</span></div>
-        <button class="btn-google" id="gBtn1" style="display:none" onclick="googleAuth()">\${G_LOGO} \${i18n.lang==="fa"?"ورود با گوگل":"Sign in with Google"}</button>
-        <p class="auth-link">\${i18n.t("noAccount")} <a onclick="navigate(&#39;register&#39;)">\${i18n.t("register")}</a></p>
+  const fa = i18n.lang === "fa";
+  return VAUTH_CSS + \`
+  <div class="vauth" dir="\${fa ? "rtl" : "ltr"}">
+    <div class="vauth-bar">
+      <div class="vauth-brand" onclick="navigate('home')">\${SVG.logo}<span>Irovan Meet</span></div>
+      <a class="vauth-toplink" onclick="navigate('register')">\${fa ? "ثبت‌نام" : "Sign Up"}</a>
+    </div>
+    <div class="vauth-box">
+      <h1>\${fa ? "جلسه اول شما<br>فقط یک ورود فاصله دارد." : "Your first meeting<br>is just a sign-in away."}</h1>
+      <div class="auth-error" id="loginErr"></div>
+      <div id="vSoc1">
+        <button class="vbtn" id="gBtn1" style="display:none" onclick="googleAuth()">\${G_LOGO} \${fa ? "ادامه با گوگل" : "Continue with Google"}</button>
+        <div class="vauth-or" id="gOr1" style="display:none"><span>\${fa ? "یا" : "or"}</span></div>
+        <button class="vbtn vlink-btn" onclick="vAuthToggle(1,true)">\${fa ? "ادامه با ایمیل ←" : "Continue with Email →"}</button>
       </div>
+      <div id="vForm1" style="display:none">
+        <div class="vfield"><label>\${i18n.t("email")}</label><input type="email" id="loginEmail" placeholder="email@example.com" dir="ltr"></div>
+        <div class="vfield"><label>\${i18n.t("password")}</label><input type="password" id="loginPass" placeholder="••••••••" dir="ltr"></div>
+        <button class="vbtn vbtn-primary" id="loginBtn" onclick="doLogin()">\${i18n.t("signIn")}</button>
+        <button class="vbtn vlink-btn" onclick="vAuthToggle(1,false)">\${fa ? "گزینه‌های دیگر" : "Show other options"}</button>
+      </div>
+      <p class="vauth-link">\${i18n.t("noAccount")} <a onclick="navigate('register')">\${i18n.t("register")}</a></p>
     </div>
   </div>\`;
 }
 
 function renderRegister() {
-  return \`\${renderHeader()}
-  <div class="page active">
-    <div class="auth-page">
-      <div class="auth-card">
-        <h2>\${i18n.t("register")}</h2>
-        <p class="sub">\${i18n.lang==="fa"?"حساب جدید بسازید":"Create a new account"}</p>
-        <div class="auth-error" id="regErr"></div>
-        <div class="field"><label>\${i18n.t("name")}</label><input type="text" id="regName" placeholder="\${i18n.t("name")}"></div>
-        <div class="field"><label>\${i18n.t("email")}</label><input type="email" id="regEmail" placeholder="email@example.com" dir="ltr"></div>
-        <div class="field"><label>\${i18n.t("password")}</label><input type="password" id="regPass" placeholder="••••••••" dir="ltr"></div>
-        <button class="btn-submit" id="regBtn" onclick="doRegister()">\${i18n.t("signUp")}</button>
-        <div class="auth-or" id="gOr2" style="display:none"><span>\${i18n.lang==="fa"?"یا":"or"}</span></div>
-        <button class="btn-google" id="gBtn2" style="display:none" onclick="googleAuth()">\${G_LOGO} \${i18n.lang==="fa"?"ثبت‌نام با گوگل":"Sign up with Google"}</button>
-        <p class="auth-link">\${i18n.t("haveAccount")} <a onclick="navigate(&#39;login&#39;)">\${i18n.t("login")}</a></p>
+  const fa = i18n.lang === "fa";
+  return VAUTH_CSS + \`
+  <div class="vauth" dir="\${fa ? "rtl" : "ltr"}">
+    <div class="vauth-bar">
+      <div class="vauth-brand" onclick="navigate('home')">\${SVG.logo}<span>Irovan Meet</span></div>
+      <a class="vauth-toplink" onclick="navigate('login')">\${fa ? "ورود" : "Log In"}</a>
+    </div>
+    <div class="vauth-box">
+      <h1>\${fa ? "اولین جلسه‌تان<br>فقط یک ثبت‌نام فاصله دارد." : "Your first meeting<br>is just a sign-up away."}</h1>
+      <div class="auth-error" id="regErr"></div>
+      <div id="vSoc2">
+        <button class="vbtn" id="gBtn2" style="display:none" onclick="googleAuth()">\${G_LOGO} \${fa ? "ادامه با گوگل" : "Continue with Google"}</button>
+        <div class="vauth-or" id="gOr2" style="display:none"><span>\${fa ? "یا" : "or"}</span></div>
+        <button class="vbtn vlink-btn" onclick="vAuthToggle(2,true)">\${fa ? "ادامه با ایمیل ←" : "Continue with Email →"}</button>
       </div>
+      <div id="vForm2" style="display:none">
+        <div class="vfield"><label>\${i18n.t("name")}</label><input type="text" id="regName" placeholder="\${i18n.t("name")}"></div>
+        <div class="vfield"><label>\${i18n.t("email")}</label><input type="email" id="regEmail" placeholder="email@example.com" dir="ltr"></div>
+        <div class="vfield"><label>\${i18n.t("password")}</label><input type="password" id="regPass" placeholder="••••••••" dir="ltr"></div>
+        <button class="vbtn vbtn-primary" id="regBtn" onclick="doRegister()">\${i18n.t("signUp")}</button>
+        <button class="vbtn vlink-btn" onclick="vAuthToggle(2,false)">\${fa ? "گزینه‌های دیگر" : "Show other options"}</button>
+      </div>
+      <p class="vauth-link">\${i18n.t("haveAccount")} <a onclick="navigate('login')">\${i18n.t("login")}</a></p>
     </div>
   </div>\`;
 }
