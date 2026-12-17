@@ -43,6 +43,23 @@ bash scripts/build_apk.sh
 - `FOREGROUND_SERVICE_MICROPHONE` / `FOREGROUND_SERVICE_CAMERA` — ادامه‌ی جلسه در پس‌زمینه
 - `POST_NOTIFICATIONS` — اعلان تماس ورودی و «تماس در حال انجام»
 
+## ورود با گوگل (Credential Manager / SiWG)
+
+از نسخه‌ی 3.9 دکمه‌ی «ورود با گوگل» در اپلیکیشن ابتدا مسیر **بومی Credential Manager** را امتحان می‌کند (account picker داخل خود اپ، بدون مرورگر) و در صورت نبود Google Play services یا لغو کاربر، به جریان OAuth مرورگر سیستم برمی‌گردد.
+
+تنظیمات Google Cloud Console (پروژه‌ی `irovan-meet`):
+
+| کلاینت OAuth | نوع | شناسه | کاربرد |
+|---|---|---|---|
+| کلاینت وب | Web application | `585968616857-bp9ahkm4cdr8i31s65f2jd2v04hm5h78.apps.googleusercontent.com` | `serverClientId` در `GoogleNativeSignIn.java` و هم‌چنین مقدار Secret های `GOOGLE_CLIENT_ID` در Worker؛ `aud` توکن ID همین است |
+| کلاینت اندروید | Android | `585968616857-a089nacig0poho3iskh2jm169s5u06u5.apps.googleusercontent.com` | فقط ثبت‌نام مجوز فراخوانی Credential Manager؛ package: `ir.irovan.meet` + SHA-1 گواهی امضا. در کد جایی استفاده نمی‌شود |
+
+- SHA-1 گواهی امضا: `8F:42:FE:D0:25:82:56:A3:F3:5B:23:91:EA:12:8C:88:FB:B2:11:1B`
+- SHA-256 گواهی امضا: `FA:00:EB:00:BF:F8:D1:8E:51:C3:D9:07:49:C5:A5:49:4E:92:B9:C0:51:79:5D:5B:8D:69:EB:8D:05:5D:78:22`
+- بدون ثبت کلاینت اندروید (package + SHA-1) در همان پروژه‌ی GCP، account picker بومی با خطای `NoCredentialException` باز نمی‌شود.
+
+جریان تأیید سمت سرور (`POST /api/auth/google/idtoken` در Worker): امضای RS256 در برابر JWKS گوگل (کش ۲۴ ساعته در KV)، `iss`، `aud` (کلاینت وب)، `exp` و `email_verified` بررسی می‌شود و همان سشن ۷ روزه‌ی جریان مرورگر صادر می‌گردد. `GOOGLE_CLIENT_ID` و `GOOGLE_CLIENT_SECRET` در Worker از نوع `secret_text` (Secret) هستند، نه متن ساده.
+
 ## امنیت
 
 - keystore امضا هرگز نباید در مخزن عمومی قرار گیرد.
