@@ -2071,7 +2071,7 @@ export default {
     if (path === "/sw.js") {
       const SW_SRC = `self.addEventListener('install',function(){self.skipWaiting()});
 self.addEventListener('activate',function(e){e.waitUntil(self.clients.claim())});
-var SHELL_CACHE='irovan-shell-v4';
+var SHELL_CACHE='irovan-shell-v5';
 self.addEventListener('fetch',function(e){
   var req=e.request;
   if(req.method!=='GET')return;
