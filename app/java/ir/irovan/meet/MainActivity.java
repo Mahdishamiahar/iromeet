@@ -117,6 +117,10 @@ public class MainActivity extends Activity {
     // meeting, leaving the app (Home button / swipe) keeps the meeting video
     // running in a small floating window over other apps.
     static volatile boolean inMeeting; // set by the web app via meetingStart/meetingStop
+    // v3.19: true while THIS activity is resumed — LivePollReceiver skips its
+    // GET while it is true (the hub socket delivers ads instantly) and only
+    // keeps a slow 10-min self-heal tick alive.
+    static volatile boolean appFg;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -360,6 +364,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         inst = null;
+        appFg = false;
         super.onDestroy();
     }
 
@@ -867,6 +872,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        appFg = true;
+        // back inside the app: the hub socket is the instant path — slow the
+        // poller down to its 10-min self-heal tick
+        try { LivePollReceiver.scheduleNext(this); } catch (Throwable t) {}
         if (netTicker == null) netTicker = new Runnable() { public void run() {
             if (!ticking) return;
             try { checkNet(); } catch (Exception e) {}
@@ -879,6 +888,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         ticking = false;
+        appFg = false;
+        // leaving the app: re-book the poller at the CURRENT screen-adaptive
+        // interval (fast tier again) so background ads keep flowing
+        try { LivePollReceiver.scheduleNext(this); } catch (Throwable t) {}
         super.onPause();
     }
 
