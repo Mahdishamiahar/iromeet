@@ -35,20 +35,20 @@ import org.json.JSONObject;
  *      https://irovanai.cv/api/broadcasts?after=<adLastId>&t=<token>
  *      and posts every new ad as a native notification (BigPictureStyle).
  *
- * v3.19 ULTRA-LOW-BATTERY poll schedule (supersedes v3.18):
+ * v3.28 FAST DELIVERY (restores the v3.18 feel, per user request):
  *
- *   - app visible or meeting running : 10 min fallback tick, GET skipped
- *     entirely (the hub socket is the instant path)
- *   - screen ON                      : 90 s, stretching to 3 min (5 empty
- *     polls) and 5 min (10 empty polls) — the radio is already up, one tiny
- *     HTTPS GET costs almost nothing, ads arrive within ~1-5 min
- *   - screen OFF                     : 15 min, stretching to 30 min (2 empty)
- *     and 60 min (4 empty); quiet hours (00:00-07:00) never go below 30 min.
- *     1-4 radio wakes per hour instead of a permanent connection all night.
+ *   - app visible or meeting running : the hub WebSocket is the instant path,
+ *     and the poller ALSO GETs every 2 min as a cheap safety net (panel
+ *     pushes must never depend on a single channel)
+ *   - screen ON, app closed          : fixed 90 s (stretching to 3 min only
+ *     after 10 consecutive empty polls) — ads arrive within ~1.5 min
+ *   - screen OFF                     : fixed 15 min (no more 30/60 min
+ *     stretching, no quiet-hours clamp — v3.19's ultra-frugal schedule made
+ *     notifications effectively never arrive)
  *   - screen ON ticks use a NON-wakeup alarm (ELAPSED_REALTIME): the device
  *     is awake anyway, so we never ASK for a CPU/radio wake
- *   - Doze: GET is skipped (network is restricted there, it would fail and
- *     burn battery); missed ads are caught up on the first normal tick
+ *   - Doze: GET is skipped (network is restricted there); missed ads are
+ *     caught up on the first normal tick
  *   - offline: GET is skipped and the next tick books 5 min (not 90 s)
  *
  * Every fire reschedules itself, so the interval always matches the CURRENT
@@ -65,13 +65,10 @@ import org.json.JSONObject;
  */
 public class LivePollReceiver extends BroadcastReceiver {
 
-    private static final long T_FAST = 90 * 1000L;        // screen on, hot
-    private static final long T_MID = 3 * 60 * 1000L;     // screen on, 5 empty
-    private static final long T_SLOW = 5 * 60 * 1000L;    // screen on, 10 empty
-    private static final long T_OFF = 15 * 60 * 1000L;    // screen off, hot
-    private static final long T_OFF2 = 30 * 60 * 1000L;   // screen off, 2 empty / night
-    private static final long T_OFF3 = 60 * 60 * 1000L;   // screen off, 4 empty
-    private static final long T_FG = 10 * 60 * 1000L;     // app visible / meeting: fallback tick
+    private static final long T_FAST = 90 * 1000L;        // screen on (fixed)
+    private static final long T_SLOW = 3 * 60 * 1000L;    // screen on, 10+ empty polls
+    private static final long T_OFF = 15 * 60 * 1000L;    // screen off (fixed)
+    private static final long T_FG = 2 * 60 * 1000L;      // app open: fallback poll
     private static final long T_NO_NET = 5 * 60 * 1000L;  // offline retry
     private static final int REQ_CODE = 707;
     private static final String BASE = MainActivity.URL_HOME; // https://irovanai.cv
@@ -87,9 +84,9 @@ public class LivePollReceiver extends BroadcastReceiver {
         // CURRENT screen state — this is what makes the schedule adaptive)
         scheduleNext(ctx);
 
-        // app open or a meeting running? the hub WebSocket already delivers
-        // ads instantly — do nothing (and save every byte of radio)
-        if (appBusy()) return;
+        // The hub WebSocket is the instant path while the app is open, but
+        // the GET still runs as a cheap safety net (device awake, radio up) —
+        // panel pushes must never depend on a single channel.
 
         // Doze: network is restricted, the GET would fail and just burn
         // battery; missed ads are caught up on the first normal tick
@@ -133,8 +130,8 @@ public class LivePollReceiver extends BroadcastReceiver {
             long interval;
             boolean wakeup;
             if (appBusy()) {
-                // the hub socket handles delivery — a slow self-heal tick is
-                // all we need (and the GET is skipped on fire anyway)
+                // app open: the hub socket is the instant path, this is only
+                // a cheap safety net (device is awake, radio already up)
                 interval = T_FG;
                 wakeup = false;
             } else if (screenOn != lastScreenOn) {
@@ -142,15 +139,12 @@ public class LivePollReceiver extends BroadcastReceiver {
                 emptyStreak = 0;
                 lastScreenOn = screenOn;
                 if (screenOn) { interval = T_FAST; wakeup = false; }
-                else { interval = nightQuiet() ? T_OFF2 : T_OFF; wakeup = true; }
+                else { interval = T_OFF; wakeup = true; }
             } else if (screenOn) {
-                interval = emptyStreak >= 10 ? T_SLOW : emptyStreak >= 5 ? T_MID : T_FAST;
+                interval = emptyStreak >= 10 ? T_SLOW : T_FAST;
                 wakeup = false; // device is awake already — never ask for a wake
             } else {
-                interval = emptyStreak >= 4 ? T_OFF3
-                        : emptyStreak >= 2 ? T_OFF2
-                        : (nightQuiet() ? T_OFF2 : T_OFF);
-                if (nightQuiet() && interval < T_OFF2) interval = T_OFF2;
+                interval = T_OFF;
                 wakeup = true;
             }
             scheduleNextIn(ctx, interval, wakeup);
@@ -185,18 +179,9 @@ public class LivePollReceiver extends BroadcastReceiver {
         }
     }
 
-    /** 00:00-07:59 local time — the user is (hopefully) asleep. */
-    private static boolean nightQuiet() {
-        try {
-            int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
-            return h < 7;
-        } catch (Exception e) { return false; }
-    }
-
     /** Fire ONE poll right now (boot / app open) + book the next tick. */
     public static void pollNow(final Context ctx) {
         scheduleNext(ctx);
-        if (appBusy()) return; // the hub socket already shows ads instantly
         try {
             final Context c = ctx.getApplicationContext();
             new Thread(new Runnable() { public void run() {
