@@ -2071,7 +2071,7 @@ export default {
     if (path === "/sw.js") {
       const SW_SRC = `self.addEventListener('install',function(){self.skipWaiting()});
 self.addEventListener('activate',function(e){e.waitUntil(self.clients.claim())});
-var SHELL_CACHE='irovan-shell-v6';
+var SHELL_CACHE='irovan-shell-v7';
 self.addEventListener('fetch',function(e){
   var req=e.request;
   if(req.method!=='GET')return;
@@ -3215,41 +3215,39 @@ async function joinByCode() {
 
 // ==================== Auth pages (Vercel-style, full screen) ====================
 const VAUTH_CSS = \`<style>
-.vauth{position:fixed;inset:0;z-index:300;background:#000;color:#ededed;display:flex;flex-direction:column;overflow-y:auto;overflow-x:hidden;font-family:inherit;color-scheme:dark;-webkit-tap-highlight-color:transparent}
+/* v3.20: Yunamo-style light auth screens — centered logo, outlined social
+   buttons, OR divider, always-visible email form, green primary button */
+.vauth{position:fixed;inset:0;z-index:300;background:#ffffff;color:#1f2937;display:flex;flex-direction:column;overflow-y:auto;overflow-x:hidden;font-family:inherit;color-scheme:light;-webkit-tap-highlight-color:transparent}
 .vauth *{box-sizing:border-box}
 .vauth-bar{display:flex;align-items:center;justify-content:space-between;padding:16px clamp(16px,4vw,28px);flex:none}
-.vauth-brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px;color:#fff;cursor:pointer}
+.vauth-brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px;color:#111827;cursor:pointer}
 .vauth-brand img{width:30px;height:30px;border-radius:8px}
-.vauth-toplink{padding:9px 20px;border:1px solid #3c3c3c;border-radius:10px;color:#ededed;font-size:14px;font-weight:600;cursor:pointer;background:#000;white-space:nowrap}
-.vauth-toplink:hover{border-color:#666;background:#111}
-.vauth-box{width:100%;max-width:400px;margin:auto;padding:28px 20px calc(40px + env(safe-area-inset-bottom,0px))}
-.vauth-box h1{font-size:clamp(24px,6.4vw,30px);font-weight:800;line-height:1.5;text-align:center;color:#fff;margin:0 0 28px}
-.vauth .auth-error{color:#ff6b6f;font-size:13px;text-align:center;margin-bottom:10px;min-height:18px}
-.vbtn{width:100%;padding:13px 16px;border-radius:12px;border:1px solid #3c3c3c;background:#000;color:#ededed;font-size:15px;font-weight:600;font-family:inherit;display:flex;align-items:center;justify-content:center;gap:10px;cursor:pointer;margin-bottom:12px;transition:background .15s,border-color .15s}
-.vbtn:hover{background:#161616;border-color:#555}
+.vauth-toplink{padding:8px 18px;border:1px solid #d1d5db;border-radius:10px;color:#374151;font-size:14px;font-weight:600;cursor:pointer;background:#fff;white-space:nowrap;text-decoration:none}
+.vauth-toplink:hover{background:#f3f4f6;border-color:#9ca3af}
+.vauth-box{width:100%;max-width:400px;margin:auto;padding:6px 22px calc(48px + env(safe-area-inset-bottom,0px))}
+.vauth-logo{display:flex;justify-content:center;margin-bottom:16px}
+.vauth-logo img{width:58px;height:58px;border-radius:14px;box-shadow:0 4px 18px rgba(17,24,39,.10)}
+.vauth-box h1{font-size:23px;font-weight:800;line-height:1.4;text-align:center;color:#111827;margin:0 0 8px}
+.vauth-sub{font-size:14px;color:#6b7280;text-align:center;margin:0 0 26px;line-height:1.6}
+.vauth .auth-error{color:#dc2626;font-size:13px;text-align:center;margin-bottom:10px;min-height:18px}
+.vbtn{width:100%;padding:12px 16px;border-radius:10px;border:1px solid #d1d5db;background:#fff;color:#374151;font-size:15px;font-weight:600;font-family:inherit;display:flex;align-items:center;justify-content:center;gap:10px;cursor:pointer;margin-bottom:12px;transition:background .15s,border-color .15s,transform .1s}
+.vbtn:hover{background:#f9fafb;border-color:#9ca3af}
+.vbtn:active{transform:scale(.99)}
 .vbtn:disabled{opacity:.45;cursor:default}
 .vbtn svg{width:20px;height:20px;flex:none}
-.vbtn-primary{background:#fff;color:#000;border-color:#fff}
-.vbtn-primary:hover{background:#d4d4d4;border-color:#d4d4d4}
-.vlink-btn{background:none;border-color:transparent;color:#a1a1a1}
-.vlink-btn:hover{background:none;border-color:transparent;color:#fff}
+.vbtn-primary{background:#16a34a;border-color:#16a34a;color:#fff;font-weight:700;margin-top:4px}
+.vbtn-primary:hover{background:#15803d;border-color:#15803d}
 .vfield{margin-bottom:16px}
-.vfield label{display:block;font-size:13px;font-weight:500;color:#888;margin-bottom:8px}
-.vfield input{width:100%;padding:13px 14px;border-radius:10px;background:#0a0a0a;border:1px solid #3c3c3c;color:#fff;font-size:14px;font-family:inherit;outline:none}
-.vfield input:focus{border-color:#fff}
-.vauth-or{display:flex;align-items:center;gap:12px;margin:2px 0 14px;color:#666;font-size:12px}
-.vauth-or::before,.vauth-or::after{content:"";flex:1;height:1px;background:#262626}
-.vauth-link{text-align:center;margin-top:18px;font-size:13.5px;color:#888}
-.vauth-link a{color:#3e8bff;font-weight:600;cursor:pointer}
+.vfield-row{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:8px}
+.vfield label{font-size:13.5px;font-weight:500;color:#374151;margin:0}
+.vfield input{width:100%;padding:12px 14px;border-radius:9px;background:#fff;border:1px solid #d1d5db;color:#111827;font-size:15px;font-family:inherit;outline:none;transition:border-color .15s,box-shadow .15s}
+.vfield input:focus{border-color:#16a34a;box-shadow:0 0 0 4px rgba(22,163,74,.12)}
+.vauth-or{display:flex;align-items:center;gap:14px;margin:4px 0 18px;color:#9ca3af;font-size:12.5px}
+.vauth-or::before,.vauth-or::after{content:"";flex:1;height:1px;background:#e5e7eb}
+.vauth-link{text-align:center;margin-top:20px;font-size:14px;color:#6b7280}
+.vauth-link a{color:#16a34a;font-weight:700;cursor:pointer;text-decoration:none}
+@media (max-width:380px){.vauth-box{padding-left:16px;padding-right:16px}}
 </style>\`;
-
-function vAuthToggle(n, showForm) {
-  const s = document.getElementById("vSoc" + n), f = document.getElementById("vForm" + n);
-  if (!s || !f) return;
-  s.style.display = showForm ? "none" : "block";
-  f.style.display = showForm ? "block" : "none";
-  if (showForm) { const inp = f.querySelector("input"); if (inp) setTimeout(function() { inp.focus(); }, 80); }
-}
 
 function renderLogin() {
   const fa = i18n.lang === "fa";
@@ -3260,19 +3258,15 @@ function renderLogin() {
       <a class="vauth-toplink" href="/register" onclick="event.preventDefault();navigate('register')">\${fa ? "ثبت‌نام" : "Sign Up"}</a>
     </div>
     <div class="vauth-box">
-      <h1>\${fa ? "جلسه اول شما<br>فقط یک ورود فاصله دارد." : "Your first meeting<br>is just a sign-in away."}</h1>
+      <div class="vauth-logo">\${SVG.logo}</div>
+      <h1>\${fa ? "به Irovan Meet خوش آمدید" : "Welcome to Irovan Meet"}</h1>
+      <p class="vauth-sub">\${fa ? "برای ورود به <b style='color:#111827'>irovanai.cv</b> وارد شوید" : "Sign in to continue to <b style='color:#111827'>irovanai.cv</b>"}</p>
       <div class="auth-error" id="loginErr"></div>
-      <div id="vSoc1">
-        <button class="vbtn" id="gBtn1" style="display:none" onclick="googleAuth()">\${G_LOGO} \${fa ? "ادامه با گوگل" : "Continue with Google"}</button>
-        <div class="vauth-or" id="gOr1" style="display:none"><span>\${fa ? "یا" : "or"}</span></div>
-        <button class="vbtn vlink-btn" onclick="vAuthToggle(1,true)">\${fa ? "ادامه با ایمیل ←" : "Continue with Email →"}</button>
-      </div>
-      <div id="vForm1" style="display:none">
-        <div class="vfield"><label>\${i18n.t("email")}</label><input type="email" id="loginEmail" placeholder="email@example.com" dir="ltr"></div>
-        <div class="vfield"><label>\${i18n.t("password")}</label><input type="password" id="loginPass" placeholder="••••••••" dir="ltr"></div>
-        <button class="vbtn vbtn-primary" id="loginBtn" onclick="doLogin()">\${i18n.t("signIn")}</button>
-        <button class="vbtn vlink-btn" onclick="vAuthToggle(1,false)">\${fa ? "گزینه‌های دیگر" : "Show other options"}</button>
-      </div>
+      <button class="vbtn" id="gBtn1" style="display:none" onclick="googleAuth()">\${G_LOGO} \${fa ? "ادامه با گوگل" : "Continue with Google"}</button>
+      <div class="vauth-or" id="gOr1" style="display:none"><span>\${fa ? "یا" : "OR"}</span></div>
+      <div class="vfield"><label>\${i18n.t("email")}</label><input type="email" id="loginEmail" placeholder="you@example.com" dir="ltr"></div>
+      <div class="vfield"><label>\${i18n.t("password")}</label><input type="password" id="loginPass" placeholder="\${fa ? "رمز خود را وارد کنید" : "Enter your password"}" dir="ltr"></div>
+      <button class="vbtn vbtn-primary" id="loginBtn" onclick="doLogin()">\${i18n.t("signIn")}</button>
       <p class="vauth-link">\${i18n.t("noAccount")} <a href="/register" onclick="event.preventDefault();navigate('register')">\${i18n.t("register")}</a></p>
     </div>
   </div>\`;
@@ -3284,28 +3278,23 @@ function renderRegister() {
   <div class="vauth" dir="\${fa ? "rtl" : "ltr"}">
     <div class="vauth-bar">
       <div class="vauth-brand" onclick="navigate('home')">\${SVG.logo}<span>Irovan Meet</span></div>
-      <a class="vauth-toplink" href="/login" onclick="event.preventDefault();navigate('login')">\${fa ? "ورود" : "Log In"}</a>
+      <a class="vauth-toplink" href="/login" onclick="event.preventDefault();navigate('login')">\${fa ? "ورود" : "Sign In"}</a>
     </div>
     <div class="vauth-box">
-      <h1>\${fa ? "اولین جلسه‌تان<br>فقط یک ثبت‌نام فاصله دارد." : "Your first meeting<br>is just a sign-up away."}</h1>
+      <div class="vauth-logo">\${SVG.logo}</div>
+      <h1>\${fa ? "حساب خود را بسازید" : "Create your Irovan Meet account"}</h1>
+      <p class="vauth-sub">\${fa ? "رایگان است و کمتر از یک دقیقه طول می‌کشد" : "It's free and takes less than a minute"}</p>
       <div class="auth-error" id="regErr"></div>
-      <div id="vSoc2">
-        <button class="vbtn" id="gBtn2" style="display:none" onclick="googleAuth()">\${G_LOGO} \${fa ? "ادامه با گوگل" : "Continue with Google"}</button>
-        <div class="vauth-or" id="gOr2" style="display:none"><span>\${fa ? "یا" : "or"}</span></div>
-        <button class="vbtn vlink-btn" onclick="vAuthToggle(2,true)">\${fa ? "ادامه با ایمیل ←" : "Continue with Email →"}</button>
-      </div>
-      <div id="vForm2" style="display:none">
-        <div class="vfield"><label>\${i18n.t("name")}</label><input type="text" id="regName" placeholder="\${i18n.t("name")}"></div>
-        <div class="vfield"><label>\${i18n.t("email")}</label><input type="email" id="regEmail" placeholder="email@example.com" dir="ltr"></div>
-        <div class="vfield"><label>\${i18n.t("password")}</label><input type="password" id="regPass" placeholder="••••••••" dir="ltr"></div>
-        <button class="vbtn vbtn-primary" id="regBtn" onclick="doRegister()">\${i18n.t("signUp")}</button>
-        <button class="vbtn vlink-btn" onclick="vAuthToggle(2,false)">\${fa ? "گزینه‌های دیگر" : "Show other options"}</button>
-      </div>
+      <button class="vbtn" id="gBtn2" style="display:none" onclick="googleAuth()">\${G_LOGO} \${fa ? "ادامه با گوگل" : "Continue with Google"}</button>
+      <div class="vauth-or" id="gOr2" style="display:none"><span>\${fa ? "یا" : "OR"}</span></div>
+      <div class="vfield"><label>\${i18n.t("name")}</label><input type="text" id="regName" placeholder="\${i18n.t("name")}"></div>
+      <div class="vfield"><label>\${i18n.t("email")}</label><input type="email" id="regEmail" placeholder="you@example.com" dir="ltr"></div>
+      <div class="vfield"><label>\${i18n.t("password")}</label><input type="password" id="regPass" placeholder="\${fa ? "حداقل ۶ کاراکتر" : "At least 6 characters"}" dir="ltr"></div>
+      <button class="vbtn vbtn-primary" id="regBtn" onclick="doRegister()">\${fa ? "ساخت حساب" : "Create account"}</button>
       <p class="vauth-link">\${i18n.t("haveAccount")} <a href="/login" onclick="event.preventDefault();navigate('login')">\${i18n.t("login")}</a></p>
     </div>
   </div>\`;
 }
-
 const G_LOGO = '<svg viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
 let googleReady = false;
 async function checkGoogle() {
