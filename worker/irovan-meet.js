@@ -6173,8 +6173,8 @@ function renderProfile() {
     '<div style="position:relative">' +
     '<button class="btn-h primary" style="width:46px;height:46px;border-radius:50%;padding:0;justify-content:center" onclick="event.stopPropagation();toggleAvMenu()" aria-label="' + (fa ? "تغییر عکس پروفایل" : "Change profile photo") + '">' + plus + '</button>' +
     '<div id="avMenu" style="display:none;position:absolute;top:calc(100% + 8px);left:50%;transform:translateX(-50%);background:var(--bg-card);border:1px solid var(--border-soft);border-radius:14px;box-shadow:var(--shadow-md);padding:6px;z-index:30;white-space:nowrap">' +
-    '<div style="display:flex;align-items:center;gap:8px;padding:10px 16px;border-radius:10px;cursor:pointer;font-size:14px;font-weight:600;color:var(--text)" onmouseover="this.style.background=\'var(--bg-input)\'" onmouseout="this.style.background=\'transparent\'" onclick="pickAvatar(&#39;gallery&#39;)">' + SVG.image + (fa ? " گالری" : " Gallery") + '</div>' +
-    '<div style="display:flex;align-items:center;gap:8px;padding:10px 16px;border-radius:10px;cursor:pointer;font-size:14px;font-weight:600;color:var(--text)" onmouseover="this.style.background=\'var(--bg-input)\'" onmouseout="this.style.background=\'transparent\'" onclick="pickAvatar(&#39;camera&#39;)">' + SVG.cameraIcon + (fa ? " دوربین" : " Camera") + '</div>' +
+    '<div style="display:flex;align-items:center;gap:8px;padding:10px 16px;border-radius:10px;cursor:pointer;font-size:14px;font-weight:600;color:var(--text)" onclick="pickAvatar(&#39;gallery&#39;)">' + SVG.image + (fa ? " گالری" : " Gallery") + '</div>' +
+    '<div style="display:flex;align-items:center;gap:8px;padding:10px 16px;border-radius:10px;cursor:pointer;font-size:14px;font-weight:600;color:var(--text)" onclick="pickAvatar(&#39;camera&#39;)">' + SVG.cameraIcon + (fa ? " دوربین" : " Camera") + '</div>' +
     '</div></div>' +
     '<input type="file" accept="image/*" id="avGal" hidden onchange="uploadAvatar(this)">' +
     '<input type="file" accept="image/*" capture="user" id="avCam" hidden onchange="uploadAvatar(this)">' +
