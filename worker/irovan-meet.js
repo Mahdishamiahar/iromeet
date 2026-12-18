@@ -3443,7 +3443,7 @@ const VAUTH_CSS = \`<style>
    gray-filled inputs, green (#097f5d) primary button */
 .vauth{position:fixed;inset:0;z-index:300;background:#eef1ef;color:#1f2937;display:flex;flex-direction:column;overflow-y:auto;overflow-x:hidden;font-family:'Vazirmatn','Segoe UI',-apple-system,sans-serif;color-scheme:light;-webkit-tap-highlight-color:transparent;background-image:radial-gradient(rgba(9,127,93,.10) 1.2px,transparent 1.2px);background-size:22px 22px}
 .vauth *{box-sizing:border-box}
-.vauth-box{width:100%;max-width:352px;margin:auto;padding:40px 16px calc(52px + env(safe-area-inset-bottom,0px))}
+.vauth-box{width:100%;max-width:320px;margin:auto;padding:40px 16px calc(52px + env(safe-area-inset-bottom,0px))}
 .vauth-logo{display:flex;justify-content:center;margin-bottom:16px}
 .vauth-logo img{width:60px!important;height:60px!important;border-radius:15px!important;box-shadow:0 6px 24px rgba(9,127,93,.16);background:#fff}
 .vauth-box h1{font-size:21px;font-weight:800;line-height:1.6;text-align:center;color:#101828;margin:0 0 16px}
@@ -3485,20 +3485,13 @@ function renderLogin() {
     <div class="vauth-box">
       <div class="vauth-logo">\${SVG.logo}</div>
       <h1>\${fa ? "به Irovan Meet خوش آمدید" : "Welcome to Irovan Meet"}</h1>
-      <p class="vauth-sub">\${fa ? "برای ورود به <b style='color:#101828'>irovanai.cv</b> وارد شوید" : "Sign in to continue to <b style='color:#101828'>irovanai.cv</b>"}</p>
       <div class="vauth-card">
         <div class="auth-error" id="loginErr"></div>
         <button class="vbtn" id="gBtn1" style="display:none" onclick="googleAuth()">\${G_LOGO} \${fa ? "ادامه با گوگل" : "Continue with Google"}</button>
-        <button class="vbtn" id="otpModeBtn" style="display:none" onclick="authMode('otp')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M3 7l9 6 9-6"/></svg> \${fa ? "ادامه با کد ایمیل" : "Continue with email code"}</button>
         <div class="vauth-or" id="gOr1" style="display:none"><span>\${fa ? "یا" : "OR"}</span></div>
-        <div id="panePw">
-          <div class="vfield"><label>\${i18n.t("email")}</label><input type="email" id="loginEmail" placeholder="you@example.com" dir="ltr"></div>
-          <div class="vfield"><div class="vfield-row"><label>\${i18n.t("password")}</label><a class="vforgot" onclick="authMode('otp')">\${fa ? "فراموشی رمز؟" : "Forgot password?"}</a></div><input type="password" id="loginPass" placeholder="\${fa ? "رمز خود را وارد کنید" : "Enter your password"}" dir="ltr"></div>
-          <button class="vbtn vbtn-primary" id="loginBtn" onclick="doLogin()">\${i18n.t("signIn")}</button>
-        </div>
-        <div id="paneOtp" style="display:none">
+        <div id="paneOtp">
           <div class="vfield"><label>\${i18n.t("email")}</label><input type="email" id="otpEmail" placeholder="you@example.com" dir="ltr"></div>
-          <button class="vbtn vbtn-primary" id="otpSendBtn" onclick="sendOtp()">\${fa ? "ارسال کد ورود" : "Send code"}</button>
+          <button class="vbtn vbtn-primary" id="otpSendBtn" onclick="sendOtp()">\${fa ? "ادامه با کد ایمیل" : "Continue with email code"}</button>
           <div id="otpStep2" style="display:none;margin-top:18px">
             <p class="votp-hint" id="otpHint"></p>
             <div class="vfield"><input type="text" id="otpCode" inputmode="numeric" maxlength="6" class="votp-code" placeholder="------" oninput="this.value=this.value.replace(/[^0-9]/g,'')" onkeydown="if(event.key==='Enter')verifyOtp()"></div>
@@ -3506,7 +3499,6 @@ function renderLogin() {
             <p class="votp-resend" id="otpResend"></p>
           </div>
           <p class="votp-hint" style="margin-top:14px">\${fa ? "اگر حساب ندارید، با تأیید کد به‌طور خودکار حساب برایتان ساخته می‌شود" : "No account? One is created automatically when the code is verified"}</p>
-          <a class="vauth-back" onclick="authMode('pw')">\${fa ? "بازگشت به ورود با رمز عبور" : "Back to password sign-in"}</a>
         </div>
       </div>
       <p class="vauth-link">\${i18n.t("noAccount")} <a href="/register" onclick="event.preventDefault();navigate('register')">\${i18n.t("register")}</a></p>
