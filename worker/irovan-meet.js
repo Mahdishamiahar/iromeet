@@ -3364,83 +3364,78 @@ async function joinByCode() {
 
 // ==================== Auth pages (Vercel-style, full screen) ====================
 const VAUTH_CSS = \`<style>
-/* v3.20: Yunamo-style light auth screens — centered logo, outlined social
-   buttons, OR divider, always-visible email form, green primary button */
-.vauth{position:fixed;inset:0;z-index:300;background:#ffffff;color:#1f2937;display:flex;flex-direction:column;overflow-y:auto;overflow-x:hidden;font-family:inherit;color-scheme:light;-webkit-tap-highlight-color:transparent}
+/* v3.21: Yunamo-style light auth screens — dotted background, centered logo,
+   white card with outlined social buttons, OR divider, forgot-password link,
+   gray-filled inputs, green (#097f5d) primary button */
+.vauth{position:fixed;inset:0;z-index:300;background:#eef1ef;color:#1f2937;display:flex;flex-direction:column;overflow-y:auto;overflow-x:hidden;font-family:inherit;color-scheme:light;-webkit-tap-highlight-color:transparent;background-image:radial-gradient(rgba(9,127,93,.10) 1.2px,transparent 1.2px);background-size:22px 22px}
 .vauth *{box-sizing:border-box}
-.vauth-bar{display:flex;align-items:center;justify-content:space-between;padding:16px clamp(16px,4vw,28px);flex:none}
-.vauth-brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px;color:#111827;cursor:pointer}
-.vauth-brand img{width:30px;height:30px;border-radius:8px}
-.vauth-toplink{padding:8px 18px;border:1px solid #d1d5db;border-radius:10px;color:#374151;font-size:14px;font-weight:600;cursor:pointer;background:#fff;white-space:nowrap;text-decoration:none}
-.vauth-toplink:hover{background:#f3f4f6;border-color:#9ca3af}
-.vauth-box{width:100%;max-width:400px;margin:auto;padding:6px 22px calc(48px + env(safe-area-inset-bottom,0px))}
-.vauth-logo{display:flex;justify-content:center;margin-bottom:16px}
-.vauth-logo img{width:58px;height:58px;border-radius:14px;box-shadow:0 4px 18px rgba(17,24,39,.10)}
-.vauth-box h1{font-size:23px;font-weight:800;line-height:1.4;text-align:center;color:#111827;margin:0 0 8px}
-.vauth-sub{font-size:14px;color:#6b7280;text-align:center;margin:0 0 26px;line-height:1.6}
-.vauth .auth-error{color:#dc2626;font-size:13px;text-align:center;margin-bottom:10px;min-height:18px}
-.vbtn{width:100%;padding:12px 16px;border-radius:10px;border:1px solid #d1d5db;background:#fff;color:#374151;font-size:15px;font-weight:600;font-family:inherit;display:flex;align-items:center;justify-content:center;gap:10px;cursor:pointer;margin-bottom:12px;transition:background .15s,border-color .15s,transform .1s}
-.vbtn:hover{background:#f9fafb;border-color:#9ca3af}
+.vauth-box{width:100%;max-width:430px;margin:auto;padding:44px 20px calc(56px + env(safe-area-inset-bottom,0px))}
+.vauth-logo{display:flex;justify-content:center;margin-bottom:18px}
+.vauth-logo img{width:64px!important;height:64px!important;border-radius:16px!important;box-shadow:0 6px 24px rgba(9,127,93,.16);background:#fff}
+.vauth-box h1{font-size:26px;font-weight:800;line-height:1.5;text-align:center;color:#101828;margin:0 0 10px}
+.vauth-sub{font-size:14px;color:#667085;text-align:center;margin:0 0 26px;line-height:1.8}
+.vauth-card{background:#fff;border-radius:22px;padding:22px 20px;box-shadow:0 8px 30px rgba(16,24,40,.08);border:1px solid #eef0ee}
+.vauth .auth-error{color:#dc2626;font-size:13px;text-align:center;margin:0 0 10px;min-height:18px}
+.vbtn{width:100%;padding:13px 16px;border-radius:12px;border:1px solid #d7dbd9;background:#fff;color:#1f2937;font-size:15px;font-weight:700;font-family:inherit;display:flex;align-items:center;justify-content:center;gap:10px;cursor:pointer;margin-bottom:12px;transition:background .15s,border-color .15s,transform .1s}
+.vbtn:hover{background:#f7f9f8;border-color:#b9c1bd}
 .vbtn:active{transform:scale(.99)}
 .vbtn:disabled{opacity:.45;cursor:default}
 .vbtn svg{width:20px;height:20px;flex:none}
-.vbtn-primary{background:#16a34a;border-color:#16a34a;color:#fff;font-weight:700;margin-top:4px}
-.vbtn-primary:hover{background:#15803d;border-color:#15803d}
+.vbtn-primary{background:#097f5d;border-color:#097f5d;color:#fff;font-weight:700;margin-top:6px}
+.vbtn-primary:hover{background:#0a8f68;border-color:#0a8f68}
 .vfield{margin-bottom:16px}
 .vfield-row{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:8px}
-.vfield label{font-size:13.5px;font-weight:500;color:#374151;margin:0}
-.vfield input{width:100%;padding:12px 14px;border-radius:9px;background:#fff;border:1px solid #d1d5db;color:#111827;font-size:15px;font-family:inherit;outline:none;transition:border-color .15s,box-shadow .15s}
-.vfield input:focus{border-color:#16a34a;box-shadow:0 0 0 4px rgba(22,163,74,.12)}
-.vauth-or{display:flex;align-items:center;gap:14px;margin:4px 0 18px;color:#9ca3af;font-size:12.5px}
-.vauth-or::before,.vauth-or::after{content:"";flex:1;height:1px;background:#e5e7eb}
-.vauth-link{text-align:center;margin-top:20px;font-size:14px;color:#6b7280}
-.vauth-link a{color:#16a34a;font-weight:700;cursor:pointer;text-decoration:none}
-.vtabs{display:flex;gap:6px;background:#f3f4f6;border-radius:10px;padding:4px;margin-bottom:18px}
-.vtab{flex:1;padding:9px 0;border-radius:8px;text-align:center;font-size:13.5px;font-weight:600;color:#6b7280;cursor:pointer;border:none;background:transparent;font-family:inherit;transition:all .15s}
-.vtab.on{background:#fff;color:#111827;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.vfield label{font-size:13.5px;font-weight:600;color:#344054;margin:0}
+.vfield .vforgot{font-size:12.5px;font-weight:700;color:#097f5d;cursor:pointer;text-decoration:none}
+.vfield .vopt{font-size:12px;color:#98a2b3;font-weight:500}
+.vfield input{width:100%;padding:13px 14px;border-radius:12px;background:#f4f5f3;border:1px solid #e7e9e6;color:#101828;font-size:15px;font-family:inherit;outline:none;transition:border-color .15s,box-shadow .15s}
+.vfield input:focus{border-color:#097f5d;background:#fff;box-shadow:0 0 0 4px rgba(9,127,93,.12)}
+.vauth-or{display:flex;align-items:center;gap:14px;margin:6px 0 18px;color:#98a2b3;font-size:12px;letter-spacing:1px}
+.vauth-or::before,.vauth-or::after{content:"";flex:1;height:1px;background:#e4e7e5}
+.vauth-link{text-align:center;margin-top:22px;font-size:14px;color:#475467}
+.vauth-link a{color:#097f5d;font-weight:700;cursor:pointer;text-decoration:none}
+.vauth-terms{text-align:center;margin:14px 0 0;font-size:12.5px;color:#98a2b3;line-height:1.9}
+.vauth-back{display:block;text-align:center;margin-top:16px;font-size:13.5px;color:#097f5d;font-weight:700;cursor:pointer}
 .votp-code{letter-spacing:10px;text-align:center;font-size:22px;font-weight:700;direction:ltr}
-.votp-hint{font-size:12.5px;color:#6b7280;margin:0 0 14px;text-align:center;line-height:1.9}
-.votp-resend{text-align:center;margin-top:12px;font-size:13px;color:#6b7280;min-height:18px}
-.votp-resend a{color:#16a34a;font-weight:700;cursor:pointer}
-@media (max-width:380px){.vauth-box{padding-left:16px;padding-right:16px}}
+.votp-hint{font-size:12.5px;color:#667085;margin:0 0 14px;text-align:center;line-height:1.9}
+.votp-resend{text-align:center;margin-top:12px;font-size:13px;color:#667085;min-height:18px}
+.votp-resend a{color:#097f5d;font-weight:700;cursor:pointer}
+@media (max-width:380px){.vauth-box{padding-left:14px;padding-right:14px}.vauth-card{padding:18px 14px}}
 </style>\`;
 
 function renderLogin() {
   const fa = i18n.lang === "fa";
   return VAUTH_CSS + \`
   <div class="vauth" dir="\${fa ? "rtl" : "ltr"}">
-    <div class="vauth-bar">
-      <div class="vauth-brand" onclick="navigate('home')">\${SVG.logo}<span>Irovan Meet</span></div>
-      <a class="vauth-toplink" href="/register" onclick="event.preventDefault();navigate('register')">\${fa ? "ثبت‌نام" : "Sign Up"}</a>
-    </div>
     <div class="vauth-box">
       <div class="vauth-logo">\${SVG.logo}</div>
       <h1>\${fa ? "به Irovan Meet خوش آمدید" : "Welcome to Irovan Meet"}</h1>
-      <p class="vauth-sub">\${fa ? "برای ورود به <b style='color:#111827'>irovanai.cv</b> وارد شوید" : "Sign in to continue to <b style='color:#111827'>irovanai.cv</b>"}</p>
-      <div class="auth-error" id="loginErr"></div>
-      <button class="vbtn" id="gBtn1" style="display:none" onclick="googleAuth()">\${G_LOGO} \${fa ? "ادامه با گوگل" : "Continue with Google"}</button>
-      <div class="vauth-or" id="gOr1" style="display:none"><span>\${fa ? "یا" : "OR"}</span></div>
-      <div class="vtabs" id="loginTabs" style="display:none">
-        <button class="vtab on" id="tabPw" onclick="authMode('pw')">\${fa ? "رمز عبور" : "Password"}</button>
-        <button class="vtab" id="tabOtp" onclick="authMode('otp')">\${fa ? "کد ایمیل" : "Email code"}</button>
-      </div>
-      <div id="panePw">
-      <div class="vfield"><label>\${i18n.t("email")}</label><input type="email" id="loginEmail" placeholder="you@example.com" dir="ltr"></div>
-      <div class="vfield"><label>\${i18n.t("password")}</label><input type="password" id="loginPass" placeholder="\${fa ? "رمز خود را وارد کنید" : "Enter your password"}" dir="ltr"></div>
-      <button class="vbtn vbtn-primary" id="loginBtn" onclick="doLogin()">\${i18n.t("signIn")}</button>
-      </div>
-      <div id="paneOtp" style="display:none">
-        <div class="vfield"><label>\${i18n.t("email")}</label><input type="email" id="otpEmail" placeholder="you@example.com" dir="ltr"></div>
-        <button class="vbtn" id="otpSendBtn" onclick="sendOtp()">\${fa ? "ارسال کد" : "Send code"}</button>
-        <div id="otpStep2" style="display:none;margin-top:18px">
-          <p class="votp-hint" id="otpHint"></p>
-          <div class="vfield"><input type="text" id="otpCode" inputmode="numeric" maxlength="6" class="votp-code" placeholder="------" oninput="this.value=this.value.replace(/[^0-9]/g,'')" onkeydown="if(event.key==='Enter')verifyOtp()"></div>
-          <button class="vbtn vbtn-primary" id="otpVerifyBtn" onclick="verifyOtp()">\${fa ? "ورود" : "Sign in"}</button>
-          <p class="votp-resend" id="otpResend"></p>
+      <p class="vauth-sub">\${fa ? "برای ورود به <b style='color:#101828'>irovanai.cv</b> وارد شوید" : "Sign in to continue to <b style='color:#101828'>irovanai.cv</b>"}</p>
+      <div class="vauth-card">
+        <div class="auth-error" id="loginErr"></div>
+        <button class="vbtn" id="gBtn1" style="display:none" onclick="googleAuth()">\${G_LOGO} \${fa ? "ادامه با گوگل" : "Continue with Google"}</button>
+        <button class="vbtn" id="otpModeBtn" style="display:none" onclick="authMode('otp')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M3 7l9 6 9-6"/></svg> \${fa ? "ادامه با کد ایمیل" : "Continue with email code"}</button>
+        <div class="vauth-or" id="gOr1" style="display:none"><span>\${fa ? "یا" : "OR"}</span></div>
+        <div id="panePw">
+          <div class="vfield"><label>\${i18n.t("email")}</label><input type="email" id="loginEmail" placeholder="you@example.com" dir="ltr"></div>
+          <div class="vfield"><div class="vfield-row"><label>\${i18n.t("password")}</label><a class="vforgot" onclick="authMode('otp')">\${fa ? "فراموشی رمز؟" : "Forgot password?"}</a></div><input type="password" id="loginPass" placeholder="\${fa ? "رمز خود را وارد کنید" : "Enter your password"}" dir="ltr"></div>
+          <button class="vbtn vbtn-primary" id="loginBtn" onclick="doLogin()">\${i18n.t("signIn")}</button>
         </div>
-        <p class="votp-hint" style="margin-top:14px">\${fa ? "اگر حساب ندارید، با تأیید کد به‌طور خودکار حساب برایتان ساخته می‌شود" : "No account? One is created automatically when the code is verified"}</p>
+        <div id="paneOtp" style="display:none">
+          <div class="vfield"><label>\${i18n.t("email")}</label><input type="email" id="otpEmail" placeholder="you@example.com" dir="ltr"></div>
+          <button class="vbtn vbtn-primary" id="otpSendBtn" onclick="sendOtp()">\${fa ? "ارسال کد ورود" : "Send code"}</button>
+          <div id="otpStep2" style="display:none;margin-top:18px">
+            <p class="votp-hint" id="otpHint"></p>
+            <div class="vfield"><input type="text" id="otpCode" inputmode="numeric" maxlength="6" class="votp-code" placeholder="------" oninput="this.value=this.value.replace(/[^0-9]/g,'')" onkeydown="if(event.key==='Enter')verifyOtp()"></div>
+            <button class="vbtn vbtn-primary" id="otpVerifyBtn" onclick="verifyOtp()">\${fa ? "ورود" : "Sign in"}</button>
+            <p class="votp-resend" id="otpResend"></p>
+          </div>
+          <p class="votp-hint" style="margin-top:14px">\${fa ? "اگر حساب ندارید، با تأیید کد به‌طور خودکار حساب برایتان ساخته می‌شود" : "No account? One is created automatically when the code is verified"}</p>
+          <a class="vauth-back" onclick="authMode('pw')">\${fa ? "بازگشت به ورود با رمز عبور" : "Back to password sign-in"}</a>
+        </div>
       </div>
       <p class="vauth-link">\${i18n.t("noAccount")} <a href="/register" onclick="event.preventDefault();navigate('register')">\${i18n.t("register")}</a></p>
+      <p class="vauth-terms">\${fa ? "با ادامه، قوانین استفاده از Irovan Meet را می‌پذیرید" : "By continuing you agree to the Irovan Meet terms of use"}</p>
     </div>
   </div>\`;
 }
@@ -3449,22 +3444,21 @@ function renderRegister() {
   const fa = i18n.lang === "fa";
   return VAUTH_CSS + \`
   <div class="vauth" dir="\${fa ? "rtl" : "ltr"}">
-    <div class="vauth-bar">
-      <div class="vauth-brand" onclick="navigate('home')">\${SVG.logo}<span>Irovan Meet</span></div>
-      <a class="vauth-toplink" href="/login" onclick="event.preventDefault();navigate('login')">\${fa ? "ورود" : "Sign In"}</a>
-    </div>
     <div class="vauth-box">
       <div class="vauth-logo">\${SVG.logo}</div>
-      <h1>\${fa ? "حساب خود را بسازید" : "Create your Irovan Meet account"}</h1>
+      <h1>\${fa ? "حساب Irovan Meet بسازید" : "Create your Irovan Meet account"}</h1>
       <p class="vauth-sub">\${fa ? "رایگان است و کمتر از یک دقیقه طول می‌کشد" : "It's free and takes less than a minute"}</p>
-      <div class="auth-error" id="regErr"></div>
-      <button class="vbtn" id="gBtn2" style="display:none" onclick="googleAuth()">\${G_LOGO} \${fa ? "ادامه با گوگل" : "Continue with Google"}</button>
-      <div class="vauth-or" id="gOr2" style="display:none"><span>\${fa ? "یا" : "OR"}</span></div>
-      <div class="vfield"><label>\${i18n.t("name")}</label><input type="text" id="regName" placeholder="\${i18n.t("name")}"></div>
-      <div class="vfield"><label>\${i18n.t("email")}</label><input type="email" id="regEmail" placeholder="you@example.com" dir="ltr"></div>
-      <div class="vfield"><label>\${i18n.t("password")}</label><input type="password" id="regPass" placeholder="\${fa ? "حداقل ۶ کاراکتر" : "At least 6 characters"}" dir="ltr"></div>
-      <button class="vbtn vbtn-primary" id="regBtn" onclick="doRegister()">\${fa ? "ساخت حساب" : "Create account"}</button>
-      <p class="vauth-link">\${i18n.t("haveAccount")} <a href="/login" onclick="event.preventDefault();navigate('login')">\${i18n.t("login")}</a></p>
+      <div class="vauth-card">
+        <div class="auth-error" id="regErr"></div>
+        <button class="vbtn" id="gBtn2" style="display:none" onclick="googleAuth()">\${G_LOGO} \${fa ? "ادامه با گوگل" : "Continue with Google"}</button>
+        <div class="vauth-or" id="gOr2" style="display:none"><span>\${fa ? "یا" : "OR"}</span></div>
+        <div class="vfield"><label>\${i18n.t("name")}</label><input type="text" id="regName" placeholder="\${fa ? "نام نمایشی شما" : "Your display name"}"></div>
+        <div class="vfield"><label>\${i18n.t("email")}</label><input type="email" id="regEmail" placeholder="you@example.com" dir="ltr"></div>
+        <div class="vfield"><div class="vfield-row"><label>\${i18n.t("password")}</label><span class="vopt">\${fa ? "حداقل ۶ کاراکتر" : "At least 6 characters"}</span></div><input type="password" id="regPass" placeholder="\${fa ? "یک رمز امن انتخاب کنید" : "Choose a strong password"}" dir="ltr"></div>
+        <button class="vbtn vbtn-primary" id="regBtn" onclick="doRegister()">\${fa ? "ساخت حساب" : "Create account"}</button>
+      </div>
+      <p class="vauth-link">\${i18n.t("haveAccount")} <a href="/login" onclick="event.preventDefault();navigate('login')">\${i18n.t("signIn")}</a></p>
+      <p class="vauth-terms">\${fa ? "با ثبت‌نام، قوانین استفاده از Irovan Meet را می‌پذیرید" : "By registering you agree to the Irovan Meet terms of use"}</p>
     </div>
   </div>\`;
 }
@@ -3476,11 +3470,11 @@ async function checkGoogle() {
   try { const r = await API.req("/api/auth/config"); googleReady = !!(r && r.ok && r.google); otpReady = !!(r && r.ok && r.emailOtp); } catch (e) { googleReady = false; otpReady = false; }
   for (let i = 1; i <= 2; i++) {
     const o = document.getElementById("gOr" + i), b = document.getElementById("gBtn" + i);
-    if (o) o.style.display = googleReady ? "flex" : "none";
+    if (o) o.style.display = (googleReady || (i === 1 && otpReady)) ? "flex" : "none";
     if (b) b.style.display = googleReady ? "flex" : "none";
   }
-  const tabs = document.getElementById("loginTabs");
-  if (tabs) tabs.style.display = otpReady ? "flex" : "none";
+  const ob = document.getElementById("otpModeBtn");
+  if (ob) ob.style.display = otpReady ? "flex" : "none";
 }
 function authMode(m) {
   const pw = document.getElementById("panePw"), otp = document.getElementById("paneOtp");
@@ -3488,10 +3482,13 @@ function authMode(m) {
   const o = m === "otp";
   pw.style.display = o ? "none" : "block";
   otp.style.display = o ? "block" : "none";
-  const tp = document.getElementById("tabPw"), to = document.getElementById("tabOtp");
-  if (tp) tp.classList.toggle("on", !o);
-  if (to) to.classList.toggle("on", o);
-  document.getElementById("loginErr").textContent = "";
+  const gb = document.getElementById("gBtn1"), or1 = document.getElementById("gOr1"), ob = document.getElementById("otpModeBtn");
+  if (gb) gb.style.display = (!o && googleReady) ? "flex" : "none";
+  if (ob) ob.style.display = (!o && otpReady) ? "flex" : "none";
+  if (or1) or1.style.display = (!o && (googleReady || otpReady)) ? "flex" : "none";
+  const err = document.getElementById("loginErr");
+  if (err) err.textContent = "";
+  if (o) { const s2 = document.getElementById("otpStep2"); if (s2) s2.style.display = "none"; }
 }
 async function sendOtp() {
   const email = document.getElementById("otpEmail").value.trim();
