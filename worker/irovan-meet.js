@@ -112,6 +112,25 @@ async function getUser(env, token) {
     
     if (!session) return null;
     if (session.expires && Date.now() > session.expires) return null;
+    // v3.31: SLIDING session expiry. Sessions used to die exactly 7 days
+    // after the last login — the APK's stored token then got 401 everywhere
+    // (hub socket AND poll) and the app went permanently deaf, while the web
+    // kept working on a fresh cookie. Now every USE of a session with less
+    // than 5 days left extends the 7-day window again (throttled to at most
+    // one D1/KV write per hour per session). As long as the app polls, the
+    // token never dies.
+    try {
+      if (session.expires && session.expires - Date.now() < 5 * 24 * 60 * 60 * 1000
+          && (!session.lastRefresh || Date.now() - session.lastRefresh > 60 * 60 * 1000)) {
+        session.expires = Date.now() + 7 * 24 * 60 * 60 * 1000;
+        session.lastRefresh = Date.now();
+        const sv = JSON.stringify(session);
+        try { await env.MEET_DB.prepare(
+          "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+          .bind("session:" + token, sv).run(); } catch (e1) {}
+        try { await env.MEET_KV.put("session:" + token, sv); } catch (e2) {}
+      }
+    } catch (e) {}
     
     // Get user from D1
     let user = null;

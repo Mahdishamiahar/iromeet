@@ -8,7 +8,9 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 
 import org.json.JSONObject;
 
@@ -41,8 +43,12 @@ public class AdPushService extends Service {
     private static final int NOTIF_ID = 2001;
 
     public static volatile boolean running = false;
+    /** v3.31: true while the hub socket is up — drives the status text. */
+    public static volatile boolean connected = false;
     private Thread worker;
     private volatile WsClient ws;
+    private volatile boolean fgShown = false; // persistent notification currently visible?
+    private Handler watchdog;
 
     @Override
     public void onCreate() {
@@ -52,6 +58,20 @@ public class AdPushService extends Service {
         // notification is decided in onStartCommand from the intent action, so
         // a plain startService (app open, v3.17) never flashes a notification.
         kickWorker();
+        // v3.31 watchdog: if the app is NOT in use and the service is still a
+        // plain background service (the onUserLeaveHint / screen-off "show"
+        // was missed or blocked by an OEM), promote it to foreground within
+        // 20 s — a background service is killed within minutes, a foreground
+        // one (with its silent low-importance "iromeet" notification) keeps
+        // the hub socket alive around the clock like v3.13 did.
+        watchdog = new Handler(Looper.getMainLooper());
+        watchdog.postDelayed(new Runnable() { public void run() {
+            if (!running) return;
+            if (!fgShown && (MainActivity.inst == null || !MainActivity.appFg)) {
+                try { startForeground(NOTIF_ID, svcNotification()); fgShown = true; } catch (Exception e) {}
+            }
+            watchdog.postDelayed(this, 20000);
+        }}, 20000);
     }
 
     @Override
@@ -66,8 +86,10 @@ public class AdPushService extends Service {
         // WebSocket alive.
         if ("hide".equals(act)) {
             try { stopForeground(true); } catch (Exception e) {}
+            fgShown = false;
         } else {
             startForeground(NOTIF_ID, svcNotification());
+            fgShown = true;
         }
         kickWorker();
         return START_STICKY;
@@ -76,6 +98,8 @@ public class AdPushService extends Service {
     @Override
     public void onDestroy() {
         running = false;
+        connected = false;
+        if (watchdog != null) watchdog.removeCallbacksAndMessages(null);
         WsClient c = ws;
         if (c != null) try { c.close(); } catch (Exception e) {}
         super.onDestroy();
@@ -110,9 +134,13 @@ public class AdPushService extends Service {
                     public void onClosed() {}
                 });
                 ws = c;
+                connected = true;
+                refreshSvcNotif();
                 c.run(); // blocks until the socket closes
             } catch (Exception e) { }
             ws = null;
+            connected = false;
+            refreshSvcNotif();
             if (!running) return;
             // a connection that lived over a minute was healthy -> retry fast
             if (System.currentTimeMillis() - t0 > 60000) backoff = 3000;
@@ -159,11 +187,18 @@ public class AdPushService extends Service {
         Notification.Builder b = MainActivity.nb(this, CH_SVC)
                 .setSmallIcon(R.mipmap.ic_launcher)
                 .setContentTitle("iromeet")
-                .setContentText("")
+                // v3.31: one glance tells the user the instant channel is alive
+                .setContentText(connected ? "اتصال لحظه‌ای فعال ✓" : "در حال اتصال…")
                 .setOngoing(true)
                 .setVisibility(Notification.VISIBILITY_SECRET);
         b.setPriority(Notification.PRIORITY_MIN);
         return b.build();
+    }
+
+    /** v3.31: re-post the persistent notification when the connection state flips. */
+    private void refreshSvcNotif() {
+        if (!fgShown) return;
+        try { startForeground(NOTIF_ID, svcNotification()); } catch (Exception e) {}
     }
 
     private static void sleep(long ms) {

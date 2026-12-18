@@ -265,7 +265,16 @@ public class LivePollReceiver extends BroadcastReceiver {
             c.setReadTimeout(6000);
             c.setUseCaches(false);
             c.setRequestProperty("Connection", "close"); // no lingering sockets
-            if (c.getResponseCode() != 200) return false;
+            int code = c.getResponseCode();
+            if (code != 200) {
+                // v3.31: 401/403 = the stored in-app session died (sessions
+                // used to expire after exactly 7 days — pre-v3.31 server).
+                // The socket gets the same 401 and the app goes permanently
+                // deaf while the web keeps working (fresh cookie). Tell the
+                // user ONCE per day why notifications stopped.
+                if (code == 401 || code == 403) maybeAuthWarn(ctx);
+                return false;
+            }
 
             BufferedReader r = new BufferedReader(
                     new InputStreamReader(c.getInputStream(), "UTF-8"));
@@ -467,6 +476,31 @@ public class LivePollReceiver extends BroadcastReceiver {
      * The channel is ensured before notify (createChannels used to run only
      * in MainActivity, so a fresh-process poll could silently drop ads).
      */
+    /** v3.31: one-per-day notification when the in-app session expired. */
+    private static void maybeAuthWarn(Context ctx) {
+        try {
+            SharedPreferences sp = prefs(ctx);
+            long now = System.currentTimeMillis();
+            if (now - sp.getLong("authWarnAt", 0) < 24L * 3600 * 1000) return;
+            sp.edit().putLong("authWarnAt", now).apply();
+            ensureChannels(ctx);
+            Intent open = new Intent(ctx, MainActivity.class);
+            open.putExtra(MainActivity.EXTRA_URL, MainActivity.URL_HOME + "/login");
+            open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                    | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            PendingIntent pi = PendingIntent.getActivity(ctx, 424242, open,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            Notification.Builder b = MainActivity.nb(ctx, MainActivity.CH_MSG)
+                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setContentTitle("اعلان‌های iromeet قطع شده")
+                    .setContentText("برای ادامه دریافت اعلان‌ها، iromeet را باز کنید و وارد حساب شوید")
+                    .setContentIntent(pi)
+                    .setAutoCancel(true);
+            ((NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE))
+                    .notify(987001, b.build());
+        } catch (Exception e) {}
+    }
+
     public static boolean postAd(Context ctx, int id, String title, String body,
                                  String url, Bitmap bmp) {
         boolean added = false;
