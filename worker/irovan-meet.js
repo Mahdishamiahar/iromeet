@@ -3259,7 +3259,7 @@ function render(params = {}) {
     case "create": app.innerHTML = renderCreate(); break;
     case "lobby": app.innerHTML = renderLobby(params); initLobby(params); break;
     case "meeting": app.innerHTML = renderMeeting(params); initMeeting(params); break;
-    case "profile": app.innerHTML = renderProfile(); break;
+    case "profile": app.innerHTML = renderProfile(); if (!currentUser) checkGoogle(); break;
     case "meetings": app.innerHTML = renderMeetings(); initMeetings(); break;
     case "history": app.innerHTML = renderHistory(); initHistory(); break;
     case "settings": app.innerHTML = renderSettingsPage(); initSettings(); break;
@@ -6156,33 +6156,8 @@ function renderProfile() {
   var prefs =
     (window.__installEv ? settingRow(fa ? "نصب برنامه" : "Install app", '<button class="btn-h primary" onclick="installApp()">' + (fa ? "نصب" : "Install") + '</button>') : "");
   if (!currentUser) {
-    // Friendly signed-out profile: warm welcome + what an account unlocks
-    const perks = fa ? [
-      "جلسه‌های شما ذخیره می‌شوند و همیشه در دسترس‌اند",
-      "تاریخچه و مدت هر جلسه را می‌بینید",
-      "برای هر جلسه لینک اختصاصی می‌گیرید",
-      "دوربین و میکروفون دلخواه‌تان به خاطر سپرده می‌شود"
-    ] : [
-      "Your meetings are saved and always at hand",
-      "See the history and duration of every meeting",
-      "Get a personal link for every meeting",
-      "Your preferred camera and microphone are remembered"
-    ];
-    const perkHtml = perks.map(function (t) {
-      return '<div style="display:flex;align-items:flex-start;gap:9px;padding:7px 0;font-size:13.5px;line-height:1.7;color:var(--text)"><span style="color:var(--blue);font-weight:700;flex:none">✓</span><span>' + t + '</span></div>';
-    }).join("");
-    const avSvg = '<svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>';
-    return renderHeader() +
-      '<div class="page active" dir="' + dir + '"><div class="auth-page"><div class="auth-card">' +
-      '<div style="width:72px;height:72px;border-radius:50%;margin:0 auto 12px;background:linear-gradient(135deg,#1a73e8,#4285f4);display:flex;align-items:center;justify-content:center;box-shadow:0 8px 24px rgba(26,115,232,.25)">' + avSvg + '</div>' +
-      '<h2 style="text-align:center">' + (fa ? "به Irovan Meet خوش آمدید 👋" : "Welcome to Irovan Meet 👋") + '</h2>' +
-      '<p class="sub">' + (fa ? "با ساختن حساب رایگان، این امکانات برای شما فعال می‌شود" : "Create a free account to unlock all features") + '</p>' +
-      '<a class="btn-submit" href="/login" style="display:block;text-align:center;text-decoration:none" onclick="event.preventDefault();navigate(&#39;login&#39;)">' + i18n.t("login") + '</a>' +
-      '<a class="btn-submit" href="/register" style="display:block;text-align:center;text-decoration:none;margin-top:8px;background:var(--bg-input);color:var(--text)" onclick="event.preventDefault();navigate(&#39;register&#39;)">' + i18n.t("register") + '</a>' +
-      '<div style="margin-top:16px;border-top:1px solid var(--border-soft);padding-top:8px">' + perkHtml + '</div>' +
-      (prefs ? '<div style="margin-top:8px">' + prefs + '</div>' : "") +
-      '<p class="auth-link">' + (fa ? "زبان و حالت نمایش را در" : "Change language and theme in") + ' <a href="/settings" onclick="event.preventDefault();navigate(&#39;settings&#39;)">' + i18n.t("settings") + '</a> ' + (fa ? "می‌توانید عوض کنید" : "") + '</p>' +
-      '</div></div></div>' + floatNav("profile");
+    // Signed-out profile shows the real login page (link to register included)
+    return renderLogin();
   }
   const av = currentUser.avatar
     ? '<img src="' + esc(currentUser.avatar) + '" class="av-ring" style="width:104px;height:104px;border-radius:50%;object-fit:cover" alt="">'
