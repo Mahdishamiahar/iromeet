@@ -18,14 +18,18 @@ H="Authorization: Bearer $CF_TOKEN"
 ACCT=$(curl -s -H "$H" "$API/accounts" | python3 -c "import sys,json;d=json.load(sys.stdin);print(d['result'][0]['id'])")
 echo "account: $ACCT"
 
-# current bindings -> keep_bindings (no value fields, only type+name)
+# current bindings -> keep_bindings (binding TYPES to preserve; Cloudflare
+# keeps the existing values for every binding of those types)
 KEEP=$(curl -s -H "$H" "$API/accounts/$ACCT/workers/scripts/$SCRIPT_NAME/settings" \
   | python3 -c "
 import sys, json
 d = json.load(sys.stdin)
 bs = (d.get('result') or {}).get('bindings') or []
-keep = [{'type': b['type'], 'name': b['name']} for b in bs
-        if b.get('type') in ('secret_text','kv_namespace','d1','durable_object_namespace','ai','r2_bucket','analytics_engine')]
+seen, keep = set(), []
+for b in bs:
+    t = b.get('type')
+    if t in ('secret_text','kv_namespace','d1','durable_object_namespace','ai','r2_bucket','analytics_engine') and t not in seen:
+        seen.add(t); keep.append(t)
 print(json.dumps(keep))
 ")
 echo "keep_bindings: $KEEP"
