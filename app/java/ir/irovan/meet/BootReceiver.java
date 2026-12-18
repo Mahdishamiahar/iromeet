@@ -5,10 +5,10 @@ import android.content.Context;
 import android.content.Intent;
 
 /**
- * Restarts the instant-ad push service after a reboot, so the hub WebSocket
- * (and the 5-minute offline poll) survive a phone restart without the user
- * having to open the app first. BOOT_COMPLETED is an exemption that lets an
- * app start a foreground service from the background.
+ * v3.18: rebooks the adaptive ad-poll alarms after a reboot / app update.
+ * The 24/7 push service is gone (battery drain), so polling is the only
+ * background delivery path — BOOT_COMPLETED lets us schedule the first alarm
+ * even though the app itself is background.
  */
 public class BootReceiver extends BroadcastReceiver {
 
@@ -19,14 +19,7 @@ public class BootReceiver extends BroadcastReceiver {
                 || "android.intent.action.QUICKBOOT_POWERON".equals(a)
                 || "android.intent.action.MY_PACKAGE_REPLACED".equals(a);
         if (!boot) return;
-        try {
-            if (android.os.Build.VERSION.SDK_INT >= 26)
-                ctx.startForegroundService(new Intent(ctx, AdPushService.class));
-            else
-                ctx.startService(new Intent(ctx, AdPushService.class));
-        } catch (Exception e) { // some OEMs still block background starts — poll fallback covers it
-            try { ctx.startService(new Intent(ctx, AdPushService.class)); } catch (Exception e2) {}
-        }
         LivePollReceiver.scheduleNext(ctx);
+        LivePollReceiver.pollNow(ctx);
     }
 }

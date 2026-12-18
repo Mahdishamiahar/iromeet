@@ -48,7 +48,6 @@ COMMON_SRCS="java/ir/irovan/meet/MainActivity.java \
   java/ir/irovan/meet/CallContacts.java \
   java/ir/irovan/meet/LivePollReceiver.java \
   java/ir/irovan/meet/WsClient.java \
-  java/ir/irovan/meet/AdPushService.java \
   java/ir/irovan/meet/BootReceiver.java"
 
 # google-sdk jars: dex inputs (both flavors)
@@ -84,8 +83,8 @@ done
 
 build_one() {
   STORE="$1"
-  VER=3.17
-  VCODE=30
+  VER=3.18
+  VCODE=31
   OUT=$HERE/../build/$STORE
   FLAVOR=$APP/java-$STORE
   echo ""

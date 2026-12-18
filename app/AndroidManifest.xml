@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="ir.irovan.meet"
-    android:versionCode="30"
-    android:versionName="3.17">
+    android:versionCode="31"
+    android:versionName="3.18">
 
   <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34"/>
 
@@ -15,7 +15,6 @@
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA"/>
-  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
   <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
@@ -75,12 +74,10 @@
         android:name=".LivePollReceiver"
         android:exported="false"/>
 
-    <!-- v3.12: instant broadcast push — a persistent foreground service that
-         holds the hub WebSocket; starts on boot / app update -->
-    <service
-        android:name=".AdPushService"
-        android:exported="false"
-        android:foregroundServiceType="dataSync"/>
+    <!-- v3.18: the 24/7 AdPushService (persistent WebSocket = battery drain +
+         a permanent notification) was REMOVED. Instant-ish ads now come from
+         the adaptive poll in LivePollReceiver; while the app is open the
+         WebView hub socket delivers instantly as before. -->
 
     <receiver
         android:name=".BootReceiver"

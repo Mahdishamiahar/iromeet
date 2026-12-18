@@ -25,15 +25,28 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Broadcast-ad receiver — two delivery paths (v3.10):
+ * Broadcast-ad receiver — delivery paths:
  *
  *   1. app open     -> hub WebSocket (UserHub DO) pushes instantly, the web
  *                      layer calls AndroidIromeet.adNotify -> postAd here.
  *   2. app closed   -> this receiver polls
  *                      https://irovanai.cv/api/broadcasts?after=<adLastId>&t=<token>
- *                      every 5 minutes (inexact alarm) and posts every new ad
+ *                      on an ADAPTIVE schedule (v3.18) and posts every new ad
  *                      as a native notification with the big image
  *                      (BigPictureStyle), exactly like the instant path.
+ *
+ * v3.18 BATTERY FIX: the 24/7 AdPushService (persistent WebSocket) was
+ * removed — it drained the battery and showed a permanent notification.
+ * Instead the poll interval adapts to the screen state:
+ *
+ *   screen ON  -> every ~90 s  (device is already awake, network already up;
+ *                               one tiny HTTPS GET costs almost nothing, ads
+ *                               still arrive within about a minute)
+ *   screen OFF -> every 15 min (4 radio wakes per hour instead of a
+ *                               permanent radio connection all night)
+ *
+ * Each fire reschedules itself, so the interval always matches the CURRENT
+ * screen state — no receiver for SCREEN_ON/OFF is needed.
  *
  * Dedup: the server only returns rows with id > adLastId; we store the newest
  * id in SharedPreferences ("adLastId") after every post. The web layer keeps
@@ -41,33 +54,23 @@ import org.json.JSONObject;
  *
  * Wiring (already in AndroidManifest.xml):
  *   <receiver android:name=".LivePollReceiver" android:exported="false"/>
- * and MainActivity.onCreate():  LivePollReceiver.scheduleNext(this);
+ * and MainActivity.onCreate():  LivePollReceiver.pollNow(this);
  */
 public class LivePollReceiver extends BroadcastReceiver {
 
-    public static final long INTERVAL = 5 * 60 * 1000L; // 5 minutes
+    public static final long INTERVAL_ACTIVE = 90 * 1000L;   // screen on: ~90 s
+    public static final long INTERVAL_IDLE = 15 * 60 * 1000L; // screen off: 15 min
     private static final int REQ_CODE = 707;
     private static final String BASE = MainActivity.URL_HOME; // https://irovanai.cv
 
     @Override
     public void onReceive(Context ctx, Intent intent) {
-        // self-healing: always book the next tick
+        // self-healing: always book the next tick (interval follows the
+        // CURRENT screen state — this is what makes the schedule adaptive)
         scheduleNext(ctx);
 
-        // self-healing: make sure the instant-push service is alive too. On
-        // Android 12+ the OS may refuse a background start — the service then
-        // comes back via START_STICKY / next app open; the poll below still
-        // delivers ads meanwhile.
-        try {
-            if (!AdPushService.running) {
-                Intent svc = new Intent(ctx, AdPushService.class);
-                if (android.os.Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(svc);
-                else ctx.startService(svc);
-            }
-        } catch (Exception e) {}
-
         // if the app is open right now, the hub WebSocket already delivers
-        // ads instantly — do not double-notify
+        // ads instantly — do not double-notify (and save the radio)
         if (MainActivity.inst != null) return;
 
         if (!isOnline(ctx)) return;
@@ -81,17 +84,47 @@ public class LivePollReceiver extends BroadcastReceiver {
         }}).start();
     }
 
+    /** Book ONE next poll; the interval adapts to the screen state. */
     public static void scheduleNext(Context ctx) {
         try {
             AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
             if (am == null) return;
+            long interval = INTERVAL_IDLE;
+            try {
+                android.os.PowerManager pm =
+                        (android.os.PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+                if (pm != null && pm.isInteractive()) interval = INTERVAL_ACTIVE;
+            } catch (Exception e) {}
             PendingIntent pi = PendingIntent.getBroadcast(ctx, REQ_CODE,
                     new Intent(ctx, LivePollReceiver.class),
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-            // inexact repeating: no special alarm permission needed, system may
-            // batch it a few minutes inside Doze — fine for ad notifications
-            am.setInexactRepeating(AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                    SystemClock.elapsedRealtime() + INTERVAL, INTERVAL, pi);
+            // setAndAllowWhileIdle: no special alarm permission, fires even in
+            // Doze (rate-limited to 1 per 9 s per app — 90 s is far above it)
+            am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                    SystemClock.elapsedRealtime() + interval, pi);
+        } catch (Exception e) {
+            // extreme fallback: old-style inexact repeating
+            try {
+                AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+                PendingIntent pi = PendingIntent.getBroadcast(ctx, REQ_CODE,
+                        new Intent(ctx, LivePollReceiver.class),
+                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                am.setInexactRepeating(AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                        SystemClock.elapsedRealtime() + INTERVAL_ACTIVE, INTERVAL_ACTIVE, pi);
+            } catch (Exception e2) {}
+        }
+    }
+
+    /** Fire ONE poll right now (app open / boot) + book the next tick. */
+    public static void pollNow(final Context ctx) {
+        scheduleNext(ctx);
+        // app open? the WebView hub socket already shows ads instantly
+        if (MainActivity.inst != null) return;
+        try {
+            final Context c = ctx.getApplicationContext();
+            new Thread(new Runnable() { public void run() {
+                try { pollAndNotify(c); } catch (Exception e) {}
+            }}).start();
         } catch (Exception e) {}
     }
 
