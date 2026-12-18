@@ -2797,13 +2797,7 @@ body.ir-pip .video-tile { border-radius: 0 !important; }
 .part-item .mic-icon { color: var(--text-muted); }
 .part-item .mic-icon.off { color: var(--danger); }
 
-/* Dashboard */
-.dash-layout { display: flex; min-height: calc(100vh - 64px); }
-.dash-sidebar { width: 240px; background: var(--bg-card); border-left: 1px solid var(--border-soft); padding: 16px 0; }
-.dash-sidebar .item { padding: 12px 24px; display: flex; align-items: center; gap: 12px; color: var(--text-muted); font-size: 14px; }
-.dash-sidebar .item:hover { background: var(--bg-input); color: var(--text); }
-.dash-sidebar .item.active { color: var(--blue); background: rgba(26,115,232,.08); border-right: 3px solid var(--blue); }
-.dash-sidebar .item svg { width: 20px; height: 20px; }
+/* Admin panel / history layout (dashboard page removed) */
 .dash-content { flex: 1; padding: 32px; overflow-y: auto; }
 .dash-content h2 { margin-bottom: 24px; }
 .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px; margin-bottom: 32px; }
@@ -2825,7 +2819,6 @@ body.ir-pip .video-tile { border-radius: 0 !important; }
   .home-hero h1 { font-size: 28px; }
   .home-hero .slogan { font-size: 14px; }
   .features-grid { grid-template-columns: 1fr; }
-  .dash-sidebar { display: none; }
   .chat-panel, .part-panel { width: 100%; }
   .video-grid[data-count="3"], .video-grid[data-count="4"], .video-grid[data-count="5"], .video-grid[data-count="6"] { grid-template-columns: 1fr 1fr; }
   .ctrl-btn { width: 42px; height: 42px; }
@@ -3054,8 +3047,8 @@ const API = {
 };
 
 const I18N_EXTRA = {
-  ar: { createMeeting: "إنشاء اجتماع جديد", joinMeeting: "الانضمام إلى الاجتماع", enterCode: "أدخل رمز الاجتماع", join: "انضم", login: "تسجيل الدخول", register: "إنشاء حساب", logout: "تسجيل الخروج", home: "الرئيسية", profile: "الملف الشخصي", settings: "الإعدادات", history: "سجل الاجتماعات", dashboard: "لوحة التحكم", about: "حول", meetingTitle: "عنوان الاجتماع", yourName: "اسمك", password: "كلمة المرور", capacity: "السعة", allowGuests: "السماح للضيوف", create: "إنشاء", email: "البريد الإلكتروني", name: "الاسم", signIn: "تسجيل الدخول", signUp: "إنشاء حساب", noAccount: "ليس لديك حساب؟", haveAccount: "لديك حساب؟", cameraOff: "الكاميرا متوقفة", micOff: "الميكروفون متوقف", joinNow: "انضم الآن", participants: "المشاركون", chat: "الدردشة", send: "إرسال", typeMessage: "اكتب رسالة...", leave: "مغادرة", screenShare: "مشاركة الشاشة", micOn: "تشغيل الميكروفون", micOff2: "إيقاف الميكروفون", camOn: "تشغيل الكاميرا", camOff: "إيقاف الكاميرا", enterName: "أدخل اسمك", enterCode2: "رمز الاجتماع", noCamera: "لم يتم العثور على كاميرا", allowCamera: "يرجى السماح بالوصول إلى الكاميرا والميكروفون", copyLink: "نسخ الرابط", linkCopied: "تم نسخ الرابط", host: "المضيف", you: "أنت", ended: "انتهى الاجتماع", kicked: "تمت إزالتك من الاجتماع" },
-  tr: { createMeeting: "Yeni toplantı oluştur", joinMeeting: "Toplantıya katıl", enterCode: "Toplantı kodunu girin", join: "Katıl", login: "Giriş yap", register: "Kayıt ol", logout: "Çıkış", home: "Ana sayfa", profile: "Profil", settings: "Ayarlar", history: "Toplantı geçmişi", dashboard: "Panel", about: "Hakkında", meetingTitle: "Toplantı başlığı", yourName: "Adınız", password: "Şifre", capacity: "Kapasite", allowGuests: "Misafirlere izin ver", create: "Oluştur", email: "E-posta", name: "Ad", signIn: "Giriş yap", signUp: "Kayıt ol", noAccount: "Hesabınız yok mu?", haveAccount: "Hesabınız var mı?", cameraOff: "Kamera kapalı", micOff: "Mikrofon kapalı", joinNow: "Şimdi katıl", participants: "Katılımcılar", chat: "Sohbet", send: "Gönder", typeMessage: "Bir mesaj yazın...", leave: "Ayrıl", screenShare: "Ekranı paylaş", micOn: "Mikrofon açık", micOff2: "Mikrofon kapalı", camOn: "Kamera açık", camOff: "Kamera kapalı", enterName: "Adınızı girin", enterCode2: "Toplantı kodu", noCamera: "Kamera bulunamadı", allowCamera: "Lütfen kamera ve mikrofon erişimine izin verin", copyLink: "Bağlantıyı kopyala", linkCopied: "Bağlantı kopyalandı", host: "Sunucu", you: "Siz", ended: "Toplantı sona erdi", kicked: "Toplantıdan çıkarıldınız" }
+  ar: { createMeeting: "إنشاء اجتماع جديد", joinMeeting: "الانضمام إلى الاجتماع", enterCode: "أدخل رمز الاجتماع", join: "انضم", login: "تسجيل الدخول", register: "إنشاء حساب", logout: "تسجيل الخروج", home: "الرئيسية", profile: "الملف الشخصي", settings: "الإعدادات", history: "سجل الاجتماعات", about: "حول", meetingTitle: "عنوان الاجتماع", yourName: "اسمك", password: "كلمة المرور", capacity: "السعة", allowGuests: "السماح للضيوف", create: "إنشاء", email: "البريد الإلكتروني", name: "الاسم", signIn: "تسجيل الدخول", signUp: "إنشاء حساب", noAccount: "ليس لديك حساب؟", haveAccount: "لديك حساب؟", cameraOff: "الكاميرا متوقفة", micOff: "الميكروفون متوقف", joinNow: "انضم الآن", participants: "المشاركون", chat: "الدردشة", send: "إرسال", typeMessage: "اكتب رسالة...", leave: "مغادرة", screenShare: "مشاركة الشاشة", micOn: "تشغيل الميكروفون", micOff2: "إيقاف الميكروفون", camOn: "تشغيل الكاميرا", camOff: "إيقاف الكاميرا", enterName: "أدخل اسمك", enterCode2: "رمز الاجتماع", noCamera: "لم يتم العثور على كاميرا", allowCamera: "يرجى السماح بالوصول إلى الكاميرا والميكروفون", copyLink: "نسخ الرابط", linkCopied: "تم نسخ الرابط", host: "المضيف", you: "أنت", ended: "انتهى الاجتماع", kicked: "تمت إزالتك من الاجتماع" },
+  tr: { createMeeting: "Yeni toplantı oluştur", joinMeeting: "Toplantıya katıl", enterCode: "Toplantı kodunu girin", join: "Katıl", login: "Giriş yap", register: "Kayıt ol", logout: "Çıkış", home: "Ana sayfa", profile: "Profil", settings: "Ayarlar", history: "Toplantı geçmişi", about: "Hakkında", meetingTitle: "Toplantı başlığı", yourName: "Adınız", password: "Şifre", capacity: "Kapasite", allowGuests: "Misafirlere izin ver", create: "Oluştur", email: "E-posta", name: "Ad", signIn: "Giriş yap", signUp: "Kayıt ol", noAccount: "Hesabınız yok mu?", haveAccount: "Hesabınız var mı?", cameraOff: "Kamera kapalı", micOff: "Mikrofon kapalı", joinNow: "Şimdi katıl", participants: "Katılımcılar", chat: "Sohbet", send: "Gönder", typeMessage: "Bir mesaj yazın...", leave: "Ayrıl", screenShare: "Ekranı paylaş", micOn: "Mikrofon açık", micOff2: "Mikrofon kapalı", camOn: "Kamera açık", camOff: "Kamera kapalı", enterName: "Adınızı girin", enterCode2: "Toplantı kodu", noCamera: "Kamera bulunamadı", allowCamera: "Lütfen kamera ve mikrofon erişimine izin verin", copyLink: "Bağlantıyı kopyala", linkCopied: "Bağlantı kopyalandı", host: "Sunucu", you: "Siz", ended: "Toplantı sona erdi", kicked: "Toplantıdan çıkarıldınız" }
 };
 const i18n = {
   lang: localStorage.getItem("irovan_lang") || "fa",
@@ -3065,7 +3058,7 @@ const i18n = {
         createMeeting: "ایجاد جلسه جدید", joinMeeting: "پیوستن به جلسه", enterCode: "کد جلسه را وارد کنید",
         join: "ورود", login: "ورود به حساب", register: "ثبت‌نام", logout: "خروج",
         home: "خانه", profile: "پروفایل", settings: "تنظیمات", history: "تاریخچه جلسات",
-        dashboard: "داشبورد", about: "درباره ما", meetingTitle: "عنوان جلسه", yourName: "نام شما",
+        about: "درباره ما", meetingTitle: "عنوان جلسه", yourName: "نام شما",
         password: "رمز عبور", capacity: "ظرفیت", allowGuests: "ورود مهمان",
         create: "ایجاد", email: "ایمیل", name: "نام", signIn: "ورود", signUp: "ثبت‌نام",
         noAccount: "حساب کاربری ندارید؟", haveAccount: "حساب دارید؟",
@@ -3081,7 +3074,7 @@ const i18n = {
         createMeeting: "New Meeting", joinMeeting: "Join Meeting", enterCode: "Enter meeting code",
         join: "Join", login: "Sign In", register: "Sign Up", logout: "Logout",
         home: "Home", profile: "Profile", settings: "Settings", history: "Meeting History",
-        dashboard: "Dashboard", about: "About", meetingTitle: "Meeting Title", yourName: "Your Name",
+        about: "About", meetingTitle: "Meeting Title", yourName: "Your Name",
         password: "Password", capacity: "Capacity", allowGuests: "Allow Guests",
         create: "Create", email: "Email", name: "Name", signIn: "Sign In", signUp: "Sign Up",
         noAccount: "No account?", haveAccount: "Have an account?",
@@ -3210,7 +3203,7 @@ let pendingPage = null;
 // Every page has a real URL (e.g. /meeting for جلسه‌های من) so it can be
 // opened, refreshed and shared directly. The server serves the SPA shell for
 // any path; the client maps paths to pages below.
-const PAGE_PATHS = { home: "/", dashboard: "/dashboard", meetings: "/meeting", create: "/create", history: "/history", settings: "/settings", profile: "/profile", login: "/login", register: "/register", admin: "/admin" };
+const PAGE_PATHS = { home: "/", meetings: "/meeting", create: "/create", history: "/history", settings: "/settings", profile: "/profile", login: "/login", register: "/register", admin: "/admin" };
 const PATH_PAGES = {};
 for (const k in PAGE_PATHS) PATH_PAGES[PAGE_PATHS[k]] = k;
 function pageFromPath(path) {
@@ -3266,7 +3259,6 @@ function render(params = {}) {
     case "create": app.innerHTML = renderCreate(); break;
     case "lobby": app.innerHTML = renderLobby(params); initLobby(params); break;
     case "meeting": app.innerHTML = renderMeeting(params); initMeeting(params); break;
-    case "dashboard": app.innerHTML = renderDashboard(); initDashboard(); break;
     case "profile": app.innerHTML = renderProfile(); break;
     case "meetings": app.innerHTML = renderMeetings(); initMeetings(); break;
     case "history": app.innerHTML = renderHistory(); initHistory(); break;
@@ -3626,7 +3618,7 @@ async function verifyOtp() {
   if (r.ok) {
     API.setToken(r.token); currentUser = r.user;
     toast(i18n.lang === "fa" ? (r.created ? "حساب ساخته شد؛ خوش آمدید" : "خوش آمدید") : (r.created ? "Account created; welcome" : "Welcome"));
-    { const pp = pendingPage; pendingPage = null; navigate(pp || "dashboard"); }
+    { const pp = pendingPage; pendingPage = null; navigate(pp || "home"); }
     setTimeout(bcConnect, 600);
   }
   else err.textContent = r.error;
@@ -3642,7 +3634,7 @@ async function doLogin() {
   btnLoad(btn, true);
   const r = await API.req("/api/auth/login", "POST", { email, password: pass });
   btnLoad(btn, false);
-  if (r.ok) { API.setToken(r.token); currentUser = r.user; toast(i18n.lang==="fa"?"خوش آمدید":"Welcome"); { const pp = pendingPage; pendingPage = null; navigate(pp || "dashboard"); } setTimeout(bcConnect, 600); }
+  if (r.ok) { API.setToken(r.token); currentUser = r.user; toast(i18n.lang==="fa"?"خوش آمدید":"Welcome"); { const pp = pendingPage; pendingPage = null; navigate(pp || "home"); } setTimeout(bcConnect, 600); }
   else err.textContent = r.error;
 }
 
@@ -3693,7 +3685,7 @@ async function verifyRegister() {
   btnLoad(btn, true);
   const r = await API.req("/api/auth/register/verify", "POST", { name, email, password: pass, code });
   btnLoad(btn, false);
-  if (r.ok) { API.setToken(r.token); currentUser = r.user; toast(i18n.lang==="fa"?"حساب ساخته شد؛ خوش آمدید":"Account created; welcome"); { const pp = pendingPage; pendingPage = null; navigate(pp || "dashboard"); } setTimeout(bcConnect, 600); }
+  if (r.ok) { API.setToken(r.token); currentUser = r.user; toast(i18n.lang==="fa"?"حساب ساخته شد؛ خوش آمدید":"Account created; welcome"); { const pp = pendingPage; pendingPage = null; navigate(pp || "home"); } setTimeout(bcConnect, 600); }
   else err.textContent = r.error;
 }
 
@@ -6155,46 +6147,6 @@ function leaveMeeting() {
 }
 
 // ==================== Freemium time limit — REMOVED (meetings are unlimited) ====================
-
-// ==================== Dashboard ====================
-function renderDashboard() {
-  if (!currentUser) { navigate("login"); return ""; }
-  return \`\${renderHeader()}
-  <div class="page active">
-    <div class="dash-layout">
-      <div class="dash-sidebar">
-        <div class="item active" onclick="navigate(&#39;dashboard&#39;)">\${SVG.home} \${i18n.t("home")}</div>
-        <div class="item" onclick="navigate(&#39;create&#39;)">\${SVG.plus} \${i18n.t("createMeeting")}</div>
-        <div class="item" onclick="navigate(&#39;history&#39;)">\${SVG.clipboard} \${i18n.t("history")}</div>
-        <div class="item" onclick="navigate(&#39;profile&#39;)">\${SVG.userIcon} \${i18n.t("profile")}</div>
-        <div class="item" onclick="navigate(&#39;settings&#39;)">\${SVG.settings} \${i18n.t("settings")}</div>
-        \${currentUser?.role === "admin" ? '<div class="item" onclick="navigate(&#39;admin&#39;)">\${SVG.shield} Admin Panel</div>' : ''}
-        <div class="item" onclick="doLogout()">\${SVG.logout} \${i18n.t("logout")}</div>
-      </div>
-      <div class="dash-content">
-        <h2>\${i18n.lang==="fa"?"خوش آمدید":"Welcome"}, \${esc(currentUser.name)}</h2>
-        <div class="stat-grid" id="dashStats">
-          <div class="stat-card"><div class="label">\${i18n.lang==="fa"?"جلسات اخیر":"Recent Meetings"}</div><div class="value" id="statRecent">—</div></div>
-          <div class="stat-card"><div class="label">\${i18n.lang==="fa"?"کل جلسات":"Total Meetings"}</div><div class="value" id="statTotal">—</div></div>
-        </div>
-        <div style="text-align:center;padding:40px">
-          <button class="btn-big primary" onclick="navigate(&#39;create&#39;)" style="margin:0 auto">\${SVG.plus} \${i18n.t("createMeeting")}</button>
-        </div>
-      </div>
-    </div>
-  </div>\`;
-}
-
-async function initDashboard() {
-  if (!currentUser) { navigate("login"); return; }
-  try {
-    const r = await API.req("/api/history");
-    if (r.ok) {
-      document.getElementById("statRecent").textContent = (r.history || []).length;
-      document.getElementById("statTotal").textContent = (r.history || []).length;
-    }
-  } catch(e) {}
-}
 
 // ==================== Profile ====================
 function renderProfile() {
