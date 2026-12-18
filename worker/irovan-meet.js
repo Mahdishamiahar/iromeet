@@ -164,8 +164,9 @@ function rateLimit(key, max, windowMs) {
 
 // ==================== Email OTP (ورود با کد ایمیل) ====================
 // Sends a 6-digit code via an email API (Brevo by default, Resend optional).
-// Required env: EMAIL_API_KEY (secret). Optional: EMAIL_PROVIDER ("brevo"|"resend"),
-// EMAIL_FROM ("Irovan Meet <noreply@irovanai.cv>").
+// Required env: RESEND_API_KEY (Cloudflare Secret; EMAIL_API_KEY still works as a
+// legacy fallback). Optional: EMAIL_PROVIDER ("brevo"|"resend"),
+// EMAIL_FROM ("Irovan Meet <noreply@mail.irovanai.cv>").
 const OTP_TTL_MS = 10 * 60 * 1000;   // code validity: 10 minutes
 const OTP_RESEND_MS = 60 * 1000;     // resend cooldown: 60 seconds
 
@@ -183,9 +184,11 @@ function otpEmailHtml(code, minutes) {
     '</div></body></html>';
 }
 
+function emailApiKey(env) { return env.RESEND_API_KEY || env.EMAIL_API_KEY || ""; }
+
 async function sendOtpEmail(env, toEmail, code) {
   const provider = String(env.EMAIL_PROVIDER || "brevo").toLowerCase();
-  const fromRaw = String(env.EMAIL_FROM || "Irovan Meet <noreply@irovanai.cv>").trim();
+  const fromRaw = String(env.EMAIL_FROM || "Irovan Meet <noreply@mail.irovanai.cv>").trim();
   const fm = fromRaw.match(/^(.*?)\s*<\s*([^>]+)\s*>$/);
   const fromName = fm ? fm[1].trim() : "Irovan Meet";
   const fromEmail = (fm ? fm[2] : fromRaw).trim();
@@ -194,7 +197,7 @@ async function sendOtpEmail(env, toEmail, code) {
   if (provider === "resend") {
     const r = await fetch("https://api.resend.com/emails", {
       method: "POST",
-      headers: { "Authorization": "Bearer " + env.EMAIL_API_KEY, "Content-Type": "application/json" },
+      headers: { "Authorization": "Bearer " + emailApiKey(env), "Content-Type": "application/json" },
       body: JSON.stringify({ from: fromName ? (fromName + " <" + fromEmail + ">") : fromEmail, to: [toEmail], subject, html })
     });
     if (!r.ok) { const t = await r.text().catch(() => ""); throw new Error("resend " + r.status + ": " + String(t).slice(0, 200)); }
@@ -203,7 +206,7 @@ async function sendOtpEmail(env, toEmail, code) {
   // default: Brevo
   const r = await fetch("https://api.brevo.com/v3/smtp/email", {
     method: "POST",
-    headers: { "api-key": env.EMAIL_API_KEY, "Content-Type": "application/json", "accept": "application/json" },
+    headers: { "api-key": emailApiKey(env), "Content-Type": "application/json", "accept": "application/json" },
     body: JSON.stringify({ sender: { name: fromName || "Irovan Meet", email: fromEmail }, to: [{ email: toEmail }], subject, htmlContent: html })
   });
   if (!r.ok) { const t = await r.text().catch(() => ""); throw new Error("brevo " + r.status + ": " + String(t).slice(0, 200)); }
@@ -355,7 +358,7 @@ async function handleAuth(request, env, path) {
 
   // ==================== Email OTP endpoints ====================
   if (path === "/api/auth/email-otp/request" && request.method === "POST") {
-    if (!env.EMAIL_API_KEY) return json({ ok: false, error: "ورود با کد ایمیل هنوز فعال نشده است" }, 503);
+    if (!emailApiKey(env)) return json({ ok: false, error: "ورود با کد ایمیل هنوز فعال نشده است" }, 503);
     const oip = request.headers.get("CF-Connecting-IP") || "?";
     if (!rateLimit("otpreq:" + oip, 8, 3600000)) return json({ ok: false, error: "تلاش‌های زیاد؛ یک ساعت دیگر امتحان کنید" }, 429);
     let body = {}; try { body = await request.json(); } catch (e) {}
@@ -376,7 +379,7 @@ async function handleAuth(request, env, path) {
   }
 
   if (path === "/api/auth/email-otp/verify" && request.method === "POST") {
-    if (!env.EMAIL_API_KEY) return json({ ok: false, error: "ورود با کد ایمیل هنوز فعال نشده است" }, 503);
+    if (!emailApiKey(env)) return json({ ok: false, error: "ورود با کد ایمیل هنوز فعال نشده است" }, 503);
     const vip = request.headers.get("CF-Connecting-IP") || "?";
     if (!rateLimit("otpver:" + vip, 20, 600000)) return json({ ok: false, error: "تلاش‌های زیاد؛ کمی بعد امتحان کنید" }, 429);
     let body = {}; try { body = await request.json(); } catch (e) {}
@@ -430,7 +433,7 @@ async function handleAuth(request, env, path) {
 
   // ==================== Google OAuth (sign-in / sign-up) ====================
   if (path === "/api/auth/config" && request.method === "GET") {
-    return json({ ok: true, google: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET), emailOtp: !!env.EMAIL_API_KEY });
+    return json({ ok: true, google: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET), emailOtp: !!emailApiKey(env) });
   }
 
   if (path === "/api/auth/google/start" && request.method === "GET") {
