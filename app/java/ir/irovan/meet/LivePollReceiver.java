@@ -232,7 +232,7 @@ public class LivePollReceiver extends BroadcastReceiver {
             NotificationManager nm =
                     (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm != null && nm.getNotificationChannel(MainActivity.CH_MSG) == null) {
-                nm.createNotificationChannel(new NotificationChannel(
+                nm.createNotificationChannel(new android.app.NotificationChannel(
                         MainActivity.CH_MSG, "پیام‌ها", NotificationManager.IMPORTANCE_DEFAULT));
             }
         } catch (Exception e) {}
