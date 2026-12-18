@@ -11,6 +11,7 @@ import android.content.ClipData;
 import android.content.DialogInterface;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.graphics.drawable.GradientDrawable;
 import android.net.ConnectivityManager;
@@ -117,6 +118,21 @@ public class MainActivity extends Activity {
     // meeting, leaving the app (Home button / swipe) keeps the meeting video
     // running in a small floating window over other apps.
     static volatile boolean inMeeting; // set by the web app via meetingStart/meetingStop
+
+    // v3.17: the instant-push service runs WITHOUT its persistent "iromeet"
+    // notification while the app is open and in use; it is promoted to a
+    // foreground service (notification appears) only when the user actually
+    // leaves the app or the screen turns off.
+    android.content.BroadcastReceiver screenOffR;
+
+    /** Send an action to AdPushService ("show" / "hide" persistent notification). */
+    void adPush(String action) {
+        try {
+            Intent i = new Intent(this, AdPushService.class);
+            i.setAction(action);
+            startService(i);
+        } catch (Exception e) {}
+    }
 
     @Override
     protected void onCreate(Bundle b) {
@@ -243,17 +259,24 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new Bridge(), "AndroidIromeet");
         buildUi();
         registerNet();
+        // screen off = app no longer really in use -> keep the push service
+        // foreground so OEM killers cannot cut the hub WebSocket overnight
+        screenOffR = new android.content.BroadcastReceiver() { public void onReceive(android.content.Context c, Intent i) {
+            if (!inMeeting) adPush("show");
+        }};
+        try { registerReceiver(screenOffR, new IntentFilter(Intent.ACTION_SCREEN_OFF)); } catch (Exception e) {}
         // offline broadcast poll: keeps working even when the app is closed
         // (internet on) — see LivePollReceiver
         LivePollReceiver.scheduleNext(this);
-        // v3.12: INSTANT ad push — native foreground service holds the hub
-        // WebSocket around the clock (app open or closed, internet on)
+        // v3.12: INSTANT ad push — a service holds the hub WebSocket around
+        // the clock (app open or closed, internet on). v3.17: while the app
+        // is OPEN it runs as a plain background service with NO notification;
+        // MainActivity promotes it to foreground in onUserLeaveHint / screen-off.
         try {
-            if (Build.VERSION.SDK_INT >= 26)
-                startForegroundService(new Intent(this, AdPushService.class));
-            else
-                startService(new Intent(this, AdPushService.class));
-        } catch (Exception e) {}
+            startService(new Intent(this, AdPushService.class));
+        } catch (Exception e) {
+            try { startForegroundService(new Intent(this, AdPushService.class)); } catch (Exception e2) {}
+        }
         maybeBatteryPrompt();
         if (!isOnline()) applyOfflineMode(); // cache mode BEFORE the first load
 
@@ -366,6 +389,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         inst = null;
+        try { if (screenOffR != null) unregisterReceiver(screenOffR); } catch (Exception e) {}
         super.onDestroy();
     }
 
@@ -398,6 +422,11 @@ public class MainActivity extends Activity {
     @Override
     public void onUserLeaveHint() {
         super.onUserLeaveHint();
+        // v3.17: the user is leaving the app on purpose (Home / another app /
+        // recents) — promote the push service to foreground so Android keeps
+        // the hub WebSocket alive. During a meeting the MeetingService already
+        // holds the process foreground, so no second notification is needed.
+        if (!inMeeting) adPush("show");
         if (Build.VERSION.SDK_INT >= 26 && inMeeting && !isInPictureInPictureMode()) {
             try { enterPictureInPictureMode(pipParams()); } catch (Exception e) {}
         }
@@ -873,6 +902,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        adPush("hide"); // app in use — no persistent "iromeet" notification
         if (netTicker == null) netTicker = new Runnable() { public void run() {
             if (!ticking) return;
             try { checkNet(); } catch (Exception e) {}

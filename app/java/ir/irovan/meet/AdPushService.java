@@ -44,14 +44,27 @@ public class AdPushService extends Service {
     public void onCreate() {
         super.onCreate();
         running = true;
-        startForeground(NOTIF_ID, svcNotification());
+        // NOTE: no startForeground here — whether this start needs a foreground
+        // notification is decided in onStartCommand from the intent action, so
+        // a plain startService (app open, v3.17) never flashes a notification.
         kickWorker();
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         running = true;
-        startForeground(NOTIF_ID, svcNotification());
+        String act = intent != null ? intent.getAction() : null;
+        // v3.17: "hide" = the app is open and in use — run as a plain
+        // background service with NO persistent notification (the process is
+        // alive anyway). Any other start (boot, START_STICKY restart,
+        // LivePollReceiver self-heal, user left the app) calls startForeground:
+        // there the notification is mandatory for Android to keep the 24/7
+        // WebSocket alive.
+        if ("hide".equals(act)) {
+            try { stopForeground(true); } catch (Exception e) {}
+        } else {
+            startForeground(NOTIF_ID, svcNotification());
+        }
         kickWorker();
         return START_STICKY;
     }
