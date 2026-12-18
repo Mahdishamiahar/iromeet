@@ -48,8 +48,7 @@ jobs:
           ./scripts/fetch_google_sdk.sh
 
       - name: Fetch the Eclipse compiler (ecj)
-        run: curl -sSL -o scripts/ecj.jar \
-          https://repo1.maven.org/maven2/org/eclipse/jdt/ecj/3.33.0/ecj-3.33.0.jar
+        run: curl -sSL -o scripts/ecj.jar "https://repo1.maven.org/maven2/org/eclipse/jdt/ecj/3.33.0/ecj-3.33.0.jar"
 
       - name: Restore the real signing key (if the secret is set)
         if: env.HAS_KEYSTORE == 'true'
