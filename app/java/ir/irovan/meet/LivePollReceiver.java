@@ -253,14 +253,17 @@ public class LivePollReceiver extends BroadcastReceiver {
     private static boolean pollAndNotify(Context ctx) {
         SharedPreferences sp = prefs(ctx);
         String token = sp.getString("token", "");
-        if (token.length() == 0) return false; // logged out — nothing to fetch
+        // v3.32: guests (no account) poll too — /api/broadcasts is a public
+        // read now, so logged-out devices still receive ads (and the same
+        // per-device adLastId dedup applies)
         int lastId = sp.getInt("adLastId", 0);
         boolean got = false;
 
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) new URL(BASE + "/api/broadcasts?after=" + lastId
-                    + "&t=" + URLEncoder.encode(token, "UTF-8")).openConnection();
+                    + (token.length() == 0 ? ""
+                        : "&t=" + URLEncoder.encode(token, "UTF-8"))).openConnection();
             c.setConnectTimeout(6000);
             c.setReadTimeout(6000);
             c.setUseCaches(false);

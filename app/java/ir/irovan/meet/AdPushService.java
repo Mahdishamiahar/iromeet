@@ -48,6 +48,8 @@ public class AdPushService extends Service {
     private Thread worker;
     private volatile WsClient ws;
     private volatile boolean fgShown = false; // persistent notification currently visible?
+    /** v3.32: the token the CURRENT socket was opened with ("" = anonymous). */
+    private volatile String curTok = "";
     private Handler watchdog;
 
     @Override
@@ -84,6 +86,14 @@ public class AdPushService extends Service {
         // LivePollReceiver self-heal, user left the app) calls startForeground:
         // there the notification is mandatory for Android to keep the 24/7
         // WebSocket alive.
+        // v3.32: if the stored token changed since the socket was opened
+        // (guest -> logged in), drop the current socket so the loop
+        // reconnects with the real identity (still instantly, still ads-only)
+        try {
+            String tokNow = getSharedPreferences("iromeet", MODE_PRIVATE).getString("token", "");
+            WsClient cur = ws;
+            if (cur != null && !tokNow.equals(curTok)) try { cur.close(); } catch (Exception e) {}
+        } catch (Exception e) {}
         if ("hide".equals(act)) {
             try { stopForeground(true); } catch (Exception e) {}
             fgShown = false;
@@ -116,19 +126,24 @@ public class AdPushService extends Service {
 
     private void loop() {
         long backoff = 3000;
+        boolean anonFallback = false; // v3.32: stored token rejected (expired) — use the anon socket
         while (running) {
             String token = getSharedPreferences("iromeet", MODE_PRIVATE)
                     .getString("token", "");
-            if (token.length() == 0) {
-                // not logged in yet — retry quietly until the web app calls
-                // AndroidIromeet.setUserId(...) after login
-                sleep(15000);
-                continue;
-            }
+            if (!token.equals(curTok)) anonFallback = false; // identity changed — try the token again
+            curTok = token;
             long t0 = System.currentTimeMillis();
             try {
+                // v3.32: guests WITHOUT an account get instant ads too — an
+                // anonymous hub socket (?anon=1). Same for a device whose
+                // stored token was rejected (expired): fall back to anon so
+                // delivery stays instant instead of dying in a 401 loop.
+                // After login the next onStartCommand sees the token change
+                // and reconnects with the real identity.
                 String url = MainActivity.URL_HOME.replace("https://", "wss://")
-                        + "/ws-hub/?token=" + java.net.URLEncoder.encode(token, "UTF-8");
+                        + ((token.length() == 0 || anonFallback)
+                            ? "/ws-hub/?anon=1"
+                            : "/ws-hub/?token=" + java.net.URLEncoder.encode(token, "UTF-8"));
                 WsClient c = new WsClient(url, new WsClient.Listener() {
                     public void onMessage(String text) { handle(text); }
                     public void onClosed() {}
@@ -137,7 +152,9 @@ public class AdPushService extends Service {
                 connected = true;
                 refreshSvcNotif();
                 c.run(); // blocks until the socket closes
-            } catch (Exception e) { }
+            } catch (Exception e) {
+                anonFallback = String.valueOf(e.getMessage()).contains("401");
+            }
             ws = null;
             connected = false;
             refreshSvcNotif();

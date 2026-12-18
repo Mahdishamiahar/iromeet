@@ -1198,6 +1198,8 @@ async function handleAdmin(request, env, path, user) {
     try {
       const ur = await env.MEET_DB.prepare("SELECT id FROM users WHERE banned = 0 LIMIT 5000").all();
       const ids = (ur.results || []).map(r => r.id);
+      // v3.32: anonymous app sockets (guests without an account) get the ad too
+      if (!ids.includes("anon")) ids.push("anon");
       if (ids.length) {
         const hub = env.HUB.get(env.HUB.idFromName("hub"));
         const hr = await hub.fetch("https://hub/push", { method: "POST",
@@ -1379,7 +1381,8 @@ async function webPushFanout(env, payload, targets) {
   let subs = [];
   try {
     const r = await env.MEET_DB.prepare(
-      "SELECT s.endpoint, s.p256dh, s.auth FROM push_subs s JOIN users u ON u.id = s.user_id WHERE u.banned = 0").all();
+      // v3.32: guests (user_id "0", no users row) receive ads as well
+      "SELECT s.endpoint, s.p256dh, s.auth FROM push_subs s LEFT JOIN users u ON u.id = s.user_id WHERE u.id IS NULL OR u.banned = 0").all();
     subs = r.results || [];
   } catch (e) { return 0; }
   let sent = 0;
@@ -1405,7 +1408,10 @@ async function handleBroadcast(request, env, path, user) {
     } catch (e) { return json({ ok: false, error: "vapid unavailable" }, 500); }
   }
   if (path === "/api/push/subscribe" && request.method === "POST") {
-    if (!user) return json({ ok: false, error: "ورود لازم است" }, 401);
+    // v3.32: guests may subscribe too — anonymous browsers get REAL push
+    // notifications without an account (user_id "0" = guest). When the guest
+    // later logs in, the endpoint upsert re-attaches the subscription to the
+    // real user id.
     let b = null;
     try { b = await request.json(); } catch (e) {}
     const endpoint = String((b && b.endpoint) || "").slice(0, 800);
@@ -1417,7 +1423,7 @@ async function handleBroadcast(request, env, path, user) {
       await env.MEET_DB.prepare(
         "INSERT INTO push_subs (user_id, endpoint, p256dh, auth, created_at) VALUES (?,?,?,?,?) " +
         "ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id, p256dh=excluded.p256dh, auth=excluded.auth")
-        .bind(user.id, endpoint, p256dh, auth, Date.now()).run();
+        .bind(user ? user.id : "0", endpoint, p256dh, auth, Date.now()).run();
     } catch (e) { return json({ ok: false, error: String(e?.message || e) }, 500); }
     return json({ ok: true });
   }
@@ -1433,8 +1439,8 @@ async function handleBroadcast(request, env, path, user) {
   if (path !== "/api/broadcasts") return null;
   const u = new URL(request.url);
   const token = getSession(request) || u.searchParams.get("t") || "";
-  const who = user || await getUser(env, token);
-  if (!who) return json({ ok: false, items: [] }, 401);
+  // v3.32: public read — users WITHOUT an account get ads on load / poll too
+  // (broadcast content is public by design; the 401 gate kept guests deaf).
   await ensureBroadcast(env);
   const after = parseInt(u.searchParams.get("after") || "0", 10) || 0;
   try {
@@ -2134,10 +2140,15 @@ export default {
           if (!rateLimit("hubs:" + hubIp, 60, 60000)) return new Response("Too many connections", { status: 429 });
           const reqUrl = new URL(request.url);
           const hubUser = await getUser(env, getSession(request) || reqUrl.searchParams.get("token") || "");
-          if (!hubUser) return new Response("unauthorized", { status: 401 });
+          // v3.32: ANONYMOUS app sockets — users WITHOUT an account get instant
+          // broadcast ads too. Only the APK connects with ?anon=1; web guests use
+          // Web Push. No private data can reach an anon socket: it is tagged
+          // "anon" and the hub only ever delivers broadcast payloads to it.
+          const anon = !hubUser && reqUrl.searchParams.get("anon") === "1";
+          if (!hubUser && !anon) return new Response("unauthorized", { status: 401 });
           const trusted = new URL(request.url);
           trusted.searchParams.delete("token");
-          trusted.searchParams.set("user_id", hubUser.id);
+          trusted.searchParams.set("user_id", hubUser ? hubUser.id : "anon");
           const hubStub = env.HUB.get(env.HUB.idFromName("hub"));
           return await hubStub.fetch(new Request(trusted.toString(), request));
         } catch (e) {
@@ -7883,7 +7894,7 @@ function bcPushSubscribe() {
 function bcPushSetup() {
   try {
     if (IR_ANDROID || !("serviceWorker" in navigator) || typeof Notification === "undefined") return;
-    if (!currentUser || !currentUser.id) return; // logged-in users only
+    // v3.32: guests (no account) are offered push too
     if (Notification.permission === "granted") { bcPushSubscribe().catch(function() {}); return; }
     if (Notification.permission !== "default") return;
     if (localStorage.getItem("ir_push_asked")) return;
