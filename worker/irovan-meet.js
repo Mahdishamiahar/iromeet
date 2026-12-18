@@ -3449,40 +3449,41 @@ const VAUTH_CSS = \`<style>
 /* v3.21: Yunamo-style light auth screens — dotted background, centered logo,
    white card with outlined social buttons, OR divider, forgot-password link,
    gray-filled inputs, green (#097f5d) primary button */
-.vauth{position:fixed;inset:0;z-index:300;background:#eef1ef;color:#1f2937;display:flex;flex-direction:column;overflow-y:auto;overflow-x:hidden;font-family:inherit;color-scheme:light;-webkit-tap-highlight-color:transparent;background-image:radial-gradient(rgba(9,127,93,.10) 1.2px,transparent 1.2px);background-size:22px 22px}
+.vauth{position:fixed;inset:0;z-index:300;background:#eef1ef;color:#1f2937;display:flex;flex-direction:column;overflow-y:auto;overflow-x:hidden;font-family:'Vazirmatn','Segoe UI',-apple-system,sans-serif;color-scheme:light;-webkit-tap-highlight-color:transparent;background-image:radial-gradient(rgba(9,127,93,.10) 1.2px,transparent 1.2px);background-size:22px 22px}
 .vauth *{box-sizing:border-box}
-.vauth-box{width:100%;max-width:430px;margin:auto;padding:44px 20px calc(56px + env(safe-area-inset-bottom,0px))}
-.vauth-logo{display:flex;justify-content:center;margin-bottom:18px}
-.vauth-logo img{width:64px!important;height:64px!important;border-radius:16px!important;box-shadow:0 6px 24px rgba(9,127,93,.16);background:#fff}
-.vauth-box h1{font-size:26px;font-weight:800;line-height:1.5;text-align:center;color:#101828;margin:0 0 10px}
-.vauth-sub{font-size:14px;color:#667085;text-align:center;margin:0 0 26px;line-height:1.8}
-.vauth-card{background:#fff;border-radius:22px;padding:22px 20px;box-shadow:0 8px 30px rgba(16,24,40,.08);border:1px solid #eef0ee}
+.vauth-box{width:100%;max-width:352px;margin:auto;padding:40px 16px calc(52px + env(safe-area-inset-bottom,0px))}
+.vauth-logo{display:flex;justify-content:center;margin-bottom:16px}
+.vauth-logo img{width:60px!important;height:60px!important;border-radius:15px!important;box-shadow:0 6px 24px rgba(9,127,93,.16);background:#fff}
+.vauth-box h1{font-size:21px;font-weight:800;line-height:1.6;text-align:center;color:#101828;margin:0 0 16px}
+.vauth-sub{font-size:13.5px;color:#667085;text-align:center;margin:0 0 20px;line-height:1.8}
+.vauth-card{background:#fff;border-radius:18px;padding:20px 18px;box-shadow:0 8px 30px rgba(16,24,40,.08);border:1px solid #eef0ee}
 .vauth .auth-error{color:#dc2626;font-size:13px;text-align:center;margin:0 0 10px;min-height:18px}
-.vbtn{width:100%;padding:13px 16px;border-radius:12px;border:1px solid #d7dbd9;background:#fff;color:#1f2937;font-size:15px;font-weight:700;font-family:inherit;display:flex;align-items:center;justify-content:center;gap:10px;cursor:pointer;margin-bottom:12px;transition:background .15s,border-color .15s,transform .1s}
+.vbtn{width:100%;padding:12px 14px;border-radius:12px;border:1px solid #d7dbd9;background:#fff;color:#1f2937;font-size:14.5px;font-weight:700;font-family:inherit;display:flex;align-items:center;justify-content:center;gap:9px;cursor:pointer;margin-bottom:10px;transition:background .15s,border-color .15s,transform .1s}
 .vbtn:hover{background:#f7f9f8;border-color:#b9c1bd}
 .vbtn:active{transform:scale(.99)}
 .vbtn:disabled{opacity:.45;cursor:default}
-.vbtn svg{width:20px;height:20px;flex:none}
+.vbtn svg{width:19px;height:19px;flex:none}
 .vbtn-primary{background:#097f5d;border-color:#097f5d;color:#fff;font-weight:700;margin-top:6px}
 .vbtn-primary:hover{background:#0a8f68;border-color:#0a8f68}
-.vfield{margin-bottom:16px}
-.vfield-row{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:8px}
-.vfield label{font-size:13.5px;font-weight:600;color:#344054;margin:0}
+.vfield{margin-bottom:14px}
+.vfield-row{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:6px}
+.vfield label{font-size:13px;font-weight:700;color:#344054;margin:0}
 .vfield .vforgot{font-size:12.5px;font-weight:700;color:#097f5d;cursor:pointer;text-decoration:none}
-.vfield .vopt{font-size:12px;color:#98a2b3;font-weight:500}
-.vfield input{width:100%;padding:13px 14px;border-radius:12px;background:#f4f5f3;border:1px solid #e7e9e6;color:#101828;font-size:15px;font-family:inherit;outline:none;transition:border-color .15s,box-shadow .15s}
+.vfield .vopt{font-size:11.5px;color:#98a2b3;font-weight:500}
+.vfield input{width:100%;padding:12px 13px;border-radius:12px;background:#f4f5f3;border:1px solid #e7e9e6;color:#101828;font-size:14.5px;font-family:inherit;outline:none;transition:border-color .15s,box-shadow .15s}
 .vfield input:focus{border-color:#097f5d;background:#fff;box-shadow:0 0 0 4px rgba(9,127,93,.12)}
 .vauth-or{display:flex;align-items:center;gap:14px;margin:6px 0 18px;color:#98a2b3;font-size:12px;letter-spacing:1px}
 .vauth-or::before,.vauth-or::after{content:"";flex:1;height:1px;background:#e4e7e5}
-.vauth-link{text-align:center;margin-top:22px;font-size:14px;color:#475467}
+.vauth-link{text-align:center;margin-top:18px;font-size:13.5px;color:#475467}
 .vauth-link a{color:#097f5d;font-weight:700;cursor:pointer;text-decoration:none}
 .vauth-terms{text-align:center;margin:14px 0 0;font-size:12.5px;color:#98a2b3;line-height:1.9}
 .vauth-back{display:block;text-align:center;margin-top:16px;font-size:13.5px;color:#097f5d;font-weight:700;cursor:pointer}
-.votp-code{letter-spacing:10px;text-align:center;font-size:22px;font-weight:700;direction:ltr}
-.votp-hint{font-size:12.5px;color:#667085;margin:0 0 14px;text-align:center;line-height:1.9}
+.votp-code{letter-spacing:8px;text-align:center;font-size:20px;font-weight:700;direction:ltr}
+.votp-hint{font-size:12.5px;color:#667085;margin:0 0 12px;text-align:center;line-height:1.9}
 .votp-resend{text-align:center;margin-top:12px;font-size:13px;color:#667085;min-height:18px}
 .votp-resend a{color:#097f5d;font-weight:700;cursor:pointer}
-@media (max-width:380px){.vauth-box{padding-left:14px;padding-right:14px}.vauth-card{padding:18px 14px}}
+@media (max-width:380px){.vauth-box{padding-left:12px;padding-right:12px}.vauth-card{padding:18px 14px}}
+@font-face{font-family:'Vazirmatn';src:url('/fonts/vazirmatn.woff2') format('woff2');font-weight:100 900;font-style:normal;font-display:swap;}
 </style>\`;
 
 function renderLogin() {
@@ -3529,7 +3530,6 @@ function renderRegister() {
     <div class="vauth-box">
       <div class="vauth-logo">\${SVG.logo}</div>
       <h1>\${fa ? "حساب Irovan Meet بسازید" : "Create your Irovan Meet account"}</h1>
-      <p class="vauth-sub">\${fa ? "رایگان است و کمتر از یک دقیقه طول می‌کشد" : "It's free and takes less than a minute"}</p>
       <div class="vauth-card">
         <div class="auth-error" id="regErr"></div>
         <button class="vbtn" id="gBtn2" style="display:none" onclick="googleAuth()">\${G_LOGO} \${fa ? "ادامه با گوگل" : "Continue with Google"}</button>
