@@ -162,6 +162,77 @@ function rateLimit(key, max, windowMs) {
   } catch (e) { return true; }
 }
 
+// ==================== Email OTP (ورود با کد ایمیل) ====================
+// Sends a 6-digit code via an email API (Brevo by default, Resend optional).
+// Required env: EMAIL_API_KEY (secret). Optional: EMAIL_PROVIDER ("brevo"|"resend"),
+// EMAIL_FROM ("Irovan Meet <noreply@irovanai.cv>").
+const OTP_TTL_MS = 10 * 60 * 1000;   // code validity: 10 minutes
+const OTP_RESEND_MS = 60 * 1000;     // resend cooldown: 60 seconds
+
+function otpEmailHtml(code, minutes) {
+  return '<!DOCTYPE html><html dir="rtl" lang="fa"><body style="margin:0;padding:0;background:#f3f4f6;font-family:Tahoma,Arial,sans-serif;">' +
+    '<div style="max-width:480px;margin:0 auto;padding:24px 16px;">' +
+    '<div style="background:#fff;border-radius:16px;padding:32px 24px;text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.06);">' +
+    '<div style="font-size:20px;font-weight:700;color:#111827;margin-bottom:6px;">Irovan Meet</div>' +
+    '<div style="font-size:14px;color:#6b7280;margin-bottom:24px;">کد ورود شما</div>' +
+    '<div style="font-size:34px;font-weight:800;letter-spacing:10px;direction:ltr;color:#111827;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;padding:16px 0;margin:0 0 20px;">' + code + '</div>' +
+    '<p style="font-size:13.5px;color:#374151;line-height:2;margin:0 0 8px;">این کد تا ' + minutes + ' دقیقه معتبر است و فقط یک‌بار قابل استفاده است.</p>' +
+    '<p style="font-size:12px;color:#9ca3af;line-height:1.9;margin:0;">اگر شما درخواست این کد را نداده‌اید، این ایمیل را نادیده بگیرید.</p>' +
+    '</div>' +
+    '<div style="text-align:center;font-size:11px;color:#9ca3af;padding-top:16px;">Irovan Meet — پیام سیستمی؛ لطفاً به این ایمیل پاسخ ندهید</div>' +
+    '</div></body></html>';
+}
+
+async function sendOtpEmail(env, toEmail, code) {
+  const provider = String(env.EMAIL_PROVIDER || "brevo").toLowerCase();
+  const fromRaw = String(env.EMAIL_FROM || "Irovan Meet <noreply@irovanai.cv>").trim();
+  const fm = fromRaw.match(/^(.*?)\s*<\s*([^>]+)\s*>$/);
+  const fromName = fm ? fm[1].trim() : "Irovan Meet";
+  const fromEmail = (fm ? fm[2] : fromRaw).trim();
+  const subject = "کد ورود Irovan Meet: " + code;
+  const html = otpEmailHtml(code, Math.round(OTP_TTL_MS / 60000));
+  if (provider === "resend") {
+    const r = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { "Authorization": "Bearer " + env.EMAIL_API_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({ from: fromName ? (fromName + " <" + fromEmail + ">") : fromEmail, to: [toEmail], subject, html })
+    });
+    if (!r.ok) { const t = await r.text().catch(() => ""); throw new Error("resend " + r.status + ": " + String(t).slice(0, 200)); }
+    return;
+  }
+  // default: Brevo
+  const r = await fetch("https://api.brevo.com/v3/smtp/email", {
+    method: "POST",
+    headers: { "api-key": env.EMAIL_API_KEY, "Content-Type": "application/json", "accept": "application/json" },
+    body: JSON.stringify({ sender: { name: fromName || "Irovan Meet", email: fromEmail }, to: [{ email: toEmail }], subject, htmlContent: html })
+  });
+  if (!r.ok) { const t = await r.text().catch(() => ""); throw new Error("brevo " + r.status + ": " + String(t).slice(0, 200)); }
+}
+
+async function otpStoreGet(env, key) {
+  try {
+    const row = await env.MEET_DB.prepare("SELECT value FROM settings WHERE key = ?").bind(key).first();
+    if (row) return JSON.parse(row.value);
+  } catch (e) {}
+  try {
+    if (env.MEET_KV) { const raw = await env.MEET_KV.get(key); if (raw) return JSON.parse(raw); }
+  } catch (e) {}
+  return null;
+}
+
+async function otpStorePut(env, key, val, ttlSec) {
+  try {
+    await env.MEET_DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").bind(key, JSON.stringify(val)).run();
+  } catch (e) {
+    try { if (env.MEET_KV) await env.MEET_KV.put(key, JSON.stringify(val), ttlSec ? { expirationTtl: ttlSec } : undefined); } catch (e2) {}
+  }
+}
+
+async function otpStoreDel(env, key) {
+  try { await env.MEET_DB.prepare("DELETE FROM settings WHERE key = ?").bind(key).run(); } catch (e) {}
+  try { if (env.MEET_KV) await env.MEET_KV.delete(key); } catch (e) {}
+}
+
 async function handleAuth(request, env, path) {
   if (path.startsWith("/api/auth/")) { try { await ensureCore(env); } catch (e) {} }
   if (path === "/api/auth/register" && request.method === "POST") {
@@ -282,9 +353,84 @@ async function handleAuth(request, env, path) {
     return json({ ok: true });
   }
 
+  // ==================== Email OTP endpoints ====================
+  if (path === "/api/auth/email-otp/request" && request.method === "POST") {
+    if (!env.EMAIL_API_KEY) return json({ ok: false, error: "ورود با کد ایمیل هنوز فعال نشده است" }, 503);
+    const oip = request.headers.get("CF-Connecting-IP") || "?";
+    if (!rateLimit("otpreq:" + oip, 8, 3600000)) return json({ ok: false, error: "تلاش‌های زیاد؛ یک ساعت دیگر امتحان کنید" }, 429);
+    let body = {}; try { body = await request.json(); } catch (e) {}
+    const email = String(body.email || "").trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ ok: false, error: "ایمیل معتبر نیست" }, 400);
+    const okey = "otp:" + email;
+    const prev = await otpStoreGet(env, okey);
+    const now = Date.now();
+    if (prev && prev.s && now - prev.s < OTP_RESEND_MS) {
+      const wait = Math.ceil((OTP_RESEND_MS - (now - prev.s)) / 1000);
+      return json({ ok: false, error: "کد قبلاً ارسال شده؛ " + wait + " ثانیه دیگر امتحان کنید", wait }, 429);
+    }
+    const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
+    try { await sendOtpEmail(env, email, code); }
+    catch (e) { return json({ ok: false, error: "ارسال ایمیل ناموفق بود؛ بعداً امتحان کنید" }, 502); }
+    await otpStorePut(env, okey, { c: code, e: now + OTP_TTL_MS, a: 0, s: now }, Math.ceil(OTP_TTL_MS / 1000) + 60);
+    return json({ ok: true, expires: Math.round(OTP_TTL_MS / 1000) });
+  }
+
+  if (path === "/api/auth/email-otp/verify" && request.method === "POST") {
+    if (!env.EMAIL_API_KEY) return json({ ok: false, error: "ورود با کد ایمیل هنوز فعال نشده است" }, 503);
+    const vip = request.headers.get("CF-Connecting-IP") || "?";
+    if (!rateLimit("otpver:" + vip, 20, 600000)) return json({ ok: false, error: "تلاش‌های زیاد؛ کمی بعد امتحان کنید" }, 429);
+    let body = {}; try { body = await request.json(); } catch (e) {}
+    const email = String(body.email || "").trim().toLowerCase();
+    const code = String(body.code || "").trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !/^\d{6}$/.test(code)) return json({ ok: false, error: "ایمیل یا کد نامعتبر است" }, 400);
+    const okey = "otp:" + email;
+    const rec = await otpStoreGet(env, okey);
+    if (!rec || !rec.c || Date.now() > rec.e) { await otpStoreDel(env, okey); return json({ ok: false, error: "کد منقضی شده؛ کد جدید بگیرید" }, 400); }
+    if (rec.c !== code) {
+      rec.a = (rec.a || 0) + 1;
+      if (rec.a >= 5) { await otpStoreDel(env, okey); return json({ ok: false, error: "۵ تلاش ناموفق؛ لطفاً کد جدید بگیرید" }, 400); }
+      await otpStorePut(env, okey, rec, Math.ceil(OTP_TTL_MS / 1000) + 60);
+      return json({ ok: false, error: "کد اشتباه است؛ " + (5 - rec.a) + " تلاش باقی مانده" }, 401);
+    }
+    await otpStoreDel(env, okey);
+    // Find or create the account (OTP proves ownership of the mailbox)
+    let user = null, created = false;
+    try {
+      const row = await env.MEET_DB.prepare("SELECT * FROM users WHERE email = ?").bind(email).first();
+      if (row) user = { id: row.id, email: row.email, name: row.name, avatar: row.avatar || "", role: row.role || "user", banned: row.banned };
+    } catch (e) {}
+    if (!user && env.MEET_KV) {
+      try { const uid = await env.MEET_KV.get("email:" + email); if (uid) { const raw = await env.MEET_KV.get("user:" + uid); if (raw) user = JSON.parse(raw); } } catch (e) {}
+    }
+    if (!user) {
+      created = true;
+      const uid = genToken().substring(0, 16);
+      const name = (email.split("@")[0] || "کاربر").slice(0, 30);
+      const rndPass = await hashPassword(genToken() + genToken()); // unusable for password login
+      try {
+        await env.MEET_DB.prepare("INSERT INTO users (id, email, password, name, role, banned, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)")
+          .bind(uid, email, rndPass, name, "user", Date.now()).run();
+      } catch (e) {
+        const uobj = { id: uid, email, password: rndPass, name, avatar: "", role: "user", banned: false, created_at: Date.now() };
+        try { if (env.MEET_KV) { await env.MEET_KV.put("user:" + uid, JSON.stringify(uobj)); await env.MEET_KV.put("email:" + email, uid); } }
+        catch (e2) { return json({ ok: false, error: "خطا در ساخت حساب؛ بعداً امتحان کنید" }, 500); }
+      }
+      user = { id: uid, email, name, avatar: "", role: "user", banned: false };
+    }
+    if (user.banned) return json({ ok: false, error: "حساب شما مسدود شده است" }, 403);
+    const otoken = genToken();
+    const osession = { userId: user.id, expires: Date.now() + 7 * 24 * 60 * 60 * 1000 };
+    try {
+      await env.MEET_DB.prepare("INSERT INTO settings (key, value) VALUES (?, ?)").bind("session:" + otoken, JSON.stringify(osession)).run();
+    } catch (e) {
+      try { if (env.MEET_KV) await env.MEET_KV.put("session:" + otoken, JSON.stringify(osession)); } catch (e2) {}
+    }
+    return json({ ok: true, token: otoken, created, user: { id: user.id, name: user.name, email: user.email, avatar: user.avatar || "", role: user.role } });
+  }
+
   // ==================== Google OAuth (sign-in / sign-up) ====================
   if (path === "/api/auth/config" && request.method === "GET") {
-    return json({ ok: true, google: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) });
+    return json({ ok: true, google: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET), emailOtp: !!env.EMAIL_API_KEY });
   }
 
   if (path === "/api/auth/google/start" && request.method === "GET") {
@@ -3246,6 +3392,13 @@ const VAUTH_CSS = \`<style>
 .vauth-or::before,.vauth-or::after{content:"";flex:1;height:1px;background:#e5e7eb}
 .vauth-link{text-align:center;margin-top:20px;font-size:14px;color:#6b7280}
 .vauth-link a{color:#16a34a;font-weight:700;cursor:pointer;text-decoration:none}
+.vtabs{display:flex;gap:6px;background:#f3f4f6;border-radius:10px;padding:4px;margin-bottom:18px}
+.vtab{flex:1;padding:9px 0;border-radius:8px;text-align:center;font-size:13.5px;font-weight:600;color:#6b7280;cursor:pointer;border:none;background:transparent;font-family:inherit;transition:all .15s}
+.vtab.on{background:#fff;color:#111827;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.votp-code{letter-spacing:10px;text-align:center;font-size:22px;font-weight:700;direction:ltr}
+.votp-hint{font-size:12.5px;color:#6b7280;margin:0 0 14px;text-align:center;line-height:1.9}
+.votp-resend{text-align:center;margin-top:12px;font-size:13px;color:#6b7280;min-height:18px}
+.votp-resend a{color:#16a34a;font-weight:700;cursor:pointer}
 @media (max-width:380px){.vauth-box{padding-left:16px;padding-right:16px}}
 </style>\`;
 
@@ -3264,9 +3417,26 @@ function renderLogin() {
       <div class="auth-error" id="loginErr"></div>
       <button class="vbtn" id="gBtn1" style="display:none" onclick="googleAuth()">\${G_LOGO} \${fa ? "ادامه با گوگل" : "Continue with Google"}</button>
       <div class="vauth-or" id="gOr1" style="display:none"><span>\${fa ? "یا" : "OR"}</span></div>
+      <div class="vtabs" id="loginTabs" style="display:none">
+        <button class="vtab on" id="tabPw" onclick="authMode('pw')">\${fa ? "رمز عبور" : "Password"}</button>
+        <button class="vtab" id="tabOtp" onclick="authMode('otp')">\${fa ? "کد ایمیل" : "Email code"}</button>
+      </div>
+      <div id="panePw">
       <div class="vfield"><label>\${i18n.t("email")}</label><input type="email" id="loginEmail" placeholder="you@example.com" dir="ltr"></div>
       <div class="vfield"><label>\${i18n.t("password")}</label><input type="password" id="loginPass" placeholder="\${fa ? "رمز خود را وارد کنید" : "Enter your password"}" dir="ltr"></div>
       <button class="vbtn vbtn-primary" id="loginBtn" onclick="doLogin()">\${i18n.t("signIn")}</button>
+      </div>
+      <div id="paneOtp" style="display:none">
+        <div class="vfield"><label>\${i18n.t("email")}</label><input type="email" id="otpEmail" placeholder="you@example.com" dir="ltr"></div>
+        <button class="vbtn" id="otpSendBtn" onclick="sendOtp()">\${fa ? "ارسال کد" : "Send code"}</button>
+        <div id="otpStep2" style="display:none;margin-top:18px">
+          <p class="votp-hint" id="otpHint"></p>
+          <div class="vfield"><input type="text" id="otpCode" inputmode="numeric" maxlength="6" class="votp-code" placeholder="------" oninput="this.value=this.value.replace(/[^0-9]/g,'')" onkeydown="if(event.key==='Enter')verifyOtp()"></div>
+          <button class="vbtn vbtn-primary" id="otpVerifyBtn" onclick="verifyOtp()">\${fa ? "ورود" : "Sign in"}</button>
+          <p class="votp-resend" id="otpResend"></p>
+        </div>
+        <p class="votp-hint" style="margin-top:14px">\${fa ? "اگر حساب ندارید، با تأیید کد به‌طور خودکار حساب برایتان ساخته می‌شود" : "No account? One is created automatically when the code is verified"}</p>
+      </div>
       <p class="vauth-link">\${i18n.t("noAccount")} <a href="/register" onclick="event.preventDefault();navigate('register')">\${i18n.t("register")}</a></p>
     </div>
   </div>\`;
@@ -3297,13 +3467,76 @@ function renderRegister() {
 }
 const G_LOGO = '<svg viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
 let googleReady = false;
+let otpReady = false;
+let otpTimer = null;
 async function checkGoogle() {
-  try { const r = await API.req("/api/auth/config"); googleReady = !!(r && r.ok && r.google); } catch (e) { googleReady = false; }
+  try { const r = await API.req("/api/auth/config"); googleReady = !!(r && r.ok && r.google); otpReady = !!(r && r.ok && r.emailOtp); } catch (e) { googleReady = false; otpReady = false; }
   for (let i = 1; i <= 2; i++) {
     const o = document.getElementById("gOr" + i), b = document.getElementById("gBtn" + i);
     if (o) o.style.display = googleReady ? "flex" : "none";
     if (b) b.style.display = googleReady ? "flex" : "none";
   }
+  const tabs = document.getElementById("loginTabs");
+  if (tabs) tabs.style.display = otpReady ? "flex" : "none";
+}
+function authMode(m) {
+  const pw = document.getElementById("panePw"), otp = document.getElementById("paneOtp");
+  if (!pw || !otp) return;
+  const o = m === "otp";
+  pw.style.display = o ? "none" : "block";
+  otp.style.display = o ? "block" : "none";
+  const tp = document.getElementById("tabPw"), to = document.getElementById("tabOtp");
+  if (tp) tp.classList.toggle("on", !o);
+  if (to) to.classList.toggle("on", o);
+  document.getElementById("loginErr").textContent = "";
+}
+async function sendOtp() {
+  const email = document.getElementById("otpEmail").value.trim();
+  const err = document.getElementById("loginErr");
+  const btn = document.getElementById("otpSendBtn");
+  if (!email) { err.textContent = i18n.lang === "fa" ? "ایمیل را وارد کنید" : "Enter your email"; return; }
+  err.textContent = "";
+  btnLoad(btn, true);
+  const r = await API.req("/api/auth/email-otp/request", "POST", { email });
+  btnLoad(btn, false);
+  if (!r.ok) { err.textContent = r.error; return; }
+  const s2 = document.getElementById("otpStep2");
+  if (s2) s2.style.display = "block";
+  const hint = document.getElementById("otpHint");
+  if (hint) hint.textContent = i18n.lang === "fa" ? ("کد ۶ رقمی به " + email + " ارسال شد") : ("A 6-digit code was sent to " + email);
+  try { document.getElementById("otpCode").focus(); } catch (e) {}
+  startOtpCountdown(60);
+  toast(i18n.lang === "fa" ? "کد ارسال شد" : "Code sent");
+}
+function startOtpCountdown(sec) {
+  const el = document.getElementById("otpResend");
+  if (!el) return;
+  if (otpTimer) clearInterval(otpTimer);
+  let left = sec;
+  const tick = () => {
+    if (left > 0) { el.textContent = i18n.lang === "fa" ? ("ارسال مجدد تا " + left + " ثانیه") : ("Resend in " + left + "s"); left--; }
+    else { clearInterval(otpTimer); otpTimer = null; el.innerHTML = i18n.lang === "fa" ? "کد نرسید؟ <a onclick='sendOtp()'>ارسال دوباره</a>" : "No code? <a onclick='sendOtp()'>Resend</a>"; }
+  };
+  tick();
+  otpTimer = setInterval(tick, 1000);
+}
+async function verifyOtp() {
+  const email = document.getElementById("otpEmail").value.trim();
+  const code = document.getElementById("otpCode").value.trim();
+  const err = document.getElementById("loginErr");
+  const btn = document.getElementById("otpVerifyBtn");
+  if (!email || code.length !== 6) { err.textContent = i18n.lang === "fa" ? "کد ۶ رقمی را وارد کنید" : "Enter the 6-digit code"; return; }
+  err.textContent = "";
+  btnLoad(btn, true);
+  const r = await API.req("/api/auth/email-otp/verify", "POST", { email, code });
+  btnLoad(btn, false);
+  if (r.ok) {
+    API.setToken(r.token); currentUser = r.user;
+    toast(i18n.lang === "fa" ? (r.created ? "حساب ساخته شد؛ خوش آمدید" : "خوش آمدید") : (r.created ? "Account created; welcome" : "Welcome"));
+    { const pp = pendingPage; pendingPage = null; navigate(pp || "dashboard"); }
+    setTimeout(bcConnect, 600);
+  }
+  else err.textContent = r.error;
 }
 function googleAuth() { location.href = "/api/auth/google/start" + (window.AndroidIromeet ? "?app=1" : ""); }
 
