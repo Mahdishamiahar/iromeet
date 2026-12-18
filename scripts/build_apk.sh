@@ -83,8 +83,8 @@ done
 
 build_one() {
   STORE="$1"
-  VER=3.28
-  VCODE=34
+  VER=3.29
+  VCODE=35
   OUT=$HERE/../build/$STORE
   FLAVOR=$APP/java-$STORE
   echo ""

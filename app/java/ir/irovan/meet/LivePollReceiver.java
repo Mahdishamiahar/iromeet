@@ -45,23 +45,43 @@ import org.json.JSONObject;
  *   - screen OFF                     : fixed 15 min (no more 30/60 min
  *     stretching, no quiet-hours clamp — v3.19's ultra-frugal schedule made
  *     notifications effectively never arrive)
- *   - screen ON ticks use a NON-wakeup alarm (ELAPSED_REALTIME): the device
- *     is awake anyway, so we never ASK for a CPU/radio wake
  *   - Doze: GET is skipped (network is restricted there); missed ads are
  *     caught up on the first normal tick
  *   - offline: GET is skipped and the next tick books 5 min (not 90 s)
+ *
+ * v3.29 RELIABILITY FIXES (three real bugs found by remote audit):
+ *
+ *   1. DEAD SCREEN-OFF CHAIN: v3.18-v3.28 booked screen-on ticks as a
+ *      NON-wakeup alarm (ELAPSED_REALTIME). If the screen went OFF between
+ *      two ticks, that pending alarm could never fire during sleep, so the
+ *      documented "15 min WAKEUP" tier was unreachable dead code — no poll
+ *      at all while the screen was off. Fix: every tick is now a WAKEUP
+ *      alarm. While the screen is on the device is awake anyway (zero extra
+ *      cost); when it turns off the next tick fires once and re-books the
+ *      15 min WAKEUP chain — the documented behaviour finally becomes real.
+ *      Battery cost: one extra CPU wake per screen-off transition.
+ *   2. SILENT CONSUMPTION: createChannels() only ran in MainActivity, so a
+ *      poll that woke a fresh process with no channel yet could advance
+ *      adLastId while notify() failed — the ad was consumed and never
+ *      shown. Fix: postAd() now ensures the channel exists (idempotent),
+ *      adLastId only advances AFTER a successful notify(), and a failed
+ *      post stops the loop so the next poll retries the same id.
+ *   3. NO CATCH-UP ON OPEN: the web layer skips bcCheckMissed on Android,
+ *      and onResume only re-booked the alarm — missed ads waited for the
+ *      next tick. Fix: MainActivity.onResume() now fires pollNow() so the
+ *      missed ads are pulled the instant the app opens.
  *
  * Every fire reschedules itself, so the interval always matches the CURRENT
  * screen state — no SCREEN_ON/OFF receiver needed. Any delivered ad resets
  * the backoff to the fastest tier.
  *
+ * Wiring (AndroidManifest.xml):
+ *   <receiver android:name=".LivePollReceiver" android:exported="false"/>
+ *
  * Dedup: the server only returns rows with id > adLastId; we store the
  * newest id in SharedPreferences ("adLastId") after every poll (including
  * web-only rows, so they are fetched exactly once). The web layer keeps its
  * own copy in localStorage, so no device ever sees an ad twice.
- *
- * Wiring (AndroidManifest.xml):
- *   <receiver android:name=".LivePollReceiver" android:exported="false"/>
  */
 public class LivePollReceiver extends BroadcastReceiver {
 
@@ -96,8 +116,9 @@ public class LivePollReceiver extends BroadcastReceiver {
             return;
 
         if (!isOnline(ctx)) {
-            // no network — don't hammer; retry in 5 min
-            scheduleNextIn(ctx, T_NO_NET, false);
+            // no network — don't hammer; retry in 5 min (v3.29: still a
+            // WAKEUP alarm so the chain never dies)
+            scheduleNextIn(ctx, T_NO_NET, true);
             return;
         }
 
@@ -128,24 +149,26 @@ public class LivePollReceiver extends BroadcastReceiver {
             boolean screenOn = pm != null && pm.isInteractive();
 
             long interval;
-            boolean wakeup;
+            // v3.29: WAKEUP for every tier. A non-wakeup screen-on alarm could
+            // never fire after the screen went off — it silently froze the
+            // whole chain during sleep (see header, bug 1). The device is
+            // awake while the screen is on, so a wakeup alarm costs nothing
+            // there; when the screen turns off the next tick re-books the
+            // 15 min WAKEUP tier and the chain survives.
+            boolean wakeup = true;
             if (appBusy()) {
                 // app open: the hub socket is the instant path, this is only
                 // a cheap safety net (device is awake, radio already up)
                 interval = T_FG;
-                wakeup = false;
             } else if (screenOn != lastScreenOn) {
                 // screen state changed — back to the fastest tier
                 emptyStreak = 0;
                 lastScreenOn = screenOn;
-                if (screenOn) { interval = T_FAST; wakeup = false; }
-                else { interval = T_OFF; wakeup = true; }
+                interval = screenOn ? T_FAST : T_OFF;
             } else if (screenOn) {
                 interval = emptyStreak >= 10 ? T_SLOW : T_FAST;
-                wakeup = false; // device is awake already — never ask for a wake
             } else {
                 interval = T_OFF;
-                wakeup = true;
             }
             scheduleNextIn(ctx, interval, wakeup);
         } catch (Exception e) {
@@ -167,7 +190,7 @@ public class LivePollReceiver extends BroadcastReceiver {
                                            : AlarmManager.ELAPSED_REALTIME,
                     SystemClock.elapsedRealtime() + interval, pi);
         } catch (Exception e) {
-            // extreme fallback: old-style inexact repeating
+            // extreme fallback: old-style inexact repeating (always WAKEUP)
             try {
                 AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
                 PendingIntent pi = PendingIntent.getBroadcast(ctx, REQ_CODE,
@@ -194,6 +217,25 @@ public class LivePollReceiver extends BroadcastReceiver {
 
     private static SharedPreferences prefs(Context ctx) {
         return ctx.getSharedPreferences("iromeet", Context.MODE_PRIVATE);
+    }
+
+    /**
+     * v3.29 (bug 2): make sure the ir_msg channel exists before any notify.
+     * createChannels() used to run only in MainActivity.onCreate — a poll or
+     * hub push that woke a fresh process (after data clear / before the first
+     * app open) notified into a nonexistent channel: the notification was
+     * silently dropped while adLastId still advanced. Idempotent + cheap.
+     */
+    static void ensureChannels(Context ctx) {
+        if (android.os.Build.VERSION.SDK_INT < 26) return;
+        try {
+            NotificationManager nm =
+                    (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null && nm.getNotificationChannel(MainActivity.CH_MSG) == null) {
+                nm.createNotificationChannel(new NotificationChannel(
+                        MainActivity.CH_MSG, "پیام‌ها", NotificationManager.IMPORTANCE_DEFAULT));
+            }
+        } catch (Exception e) {}
     }
 
     private static boolean isOnline(Context ctx) {
@@ -237,18 +279,26 @@ public class LivePollReceiver extends BroadcastReceiver {
             // greater than the last shown id) lets every missed ad through
             JSONArray items = new JSONObject(sb.toString()).optJSONArray("items");
             if (items == null || items.length() == 0) return false;
-            int newest = lastId;
+
+            // v3.29 (bug 2): adLastId only advances to ids that were truly
+            // CONSUMED — either posted as a notification (postAd returned
+            // true) or skipped as web-only. A failed post stops the loop, so
+            // the next poll fetches the same id again instead of silently
+            // swallowing it.
+            int consumed = lastId;
             for (int i = items.length() - 1; i >= 0; i--) {
                 JSONObject it = items.optJSONObject(i);
                 if (it == null) continue;
                 int id = it.optInt("id", 0);
-                if (id > newest) newest = id; // advance even for web-only rows
+                if (id <= consumed) continue;
 
                 // audience filter: the app is Android — skip web-only ads
                 String targets = it.optString("targets", "all");
-                if (!("all".equals(targets) || "android".equals(targets))) continue;
+                if (!("all".equals(targets) || "android".equals(targets))) {
+                    consumed = id; // not for this platform — consumed silently
+                    continue;
+                }
 
-                got = true;
                 String title = it.optString("title", "iromeet");
                 String body = it.optString("body", "");
                 String image = it.optString("image", "");
@@ -258,10 +308,15 @@ public class LivePollReceiver extends BroadcastReceiver {
                 try {
                     if (image != null && image.startsWith("https://")) bmp = fetchBitmap(image);
                 } catch (Exception e) {}
-                postAd(ctx, id, title, body, url, bmp);
+                if (postAd(ctx, id, title, body, url, bmp)) {
+                    consumed = id; // posted (or already shown before) — safe to advance
+                    got = true;
+                } else {
+                    break; // post failed — retry the SAME id on the next poll
+                }
             }
-            if (newest > lastId) {
-                sp.edit().putInt("adLastId", newest).apply();
+            if (consumed > lastId) {
+                sp.edit().putInt("adLastId", consumed).apply();
                 got = true;
             }
             return got;
@@ -405,24 +460,32 @@ public class LivePollReceiver extends BroadcastReceiver {
      * Native ad notification — the same style for the instant (WebSocket) path
      * and the offline (poll) path: big picture when we have the image, big text
      * otherwise, vibration, tap opens the link inside the app.
+     *
+     * v3.29 (bug 2): returns TRUE when the ad is consumed (posted, or already
+     * shown earlier), FALSE when the notification could NOT be delivered —
+     * in that case adLastId is NOT advanced, so the poll retries the same id.
+     * The channel is ensured before notify (createChannels used to run only
+     * in MainActivity, so a fresh-process poll could silently drop ads).
      */
-    public static void postAd(Context ctx, int id, String title, String body,
-                              String url, Bitmap bmp) {
+    public static boolean postAd(Context ctx, int id, String title, String body,
+                                 String url, Bitmap bmp) {
+        boolean added = false;
         try {
             SharedPreferences sp = prefs(ctx);
             if (id > 0) {
                 synchronized (SHOWN_IDS) {
                     int last = sp.getInt("adLastId", 0);
-                    if (id <= last || SHOWN_IDS.contains(id)) return; // already shown on this device
+                    if (id <= last || SHOWN_IDS.contains(id)) return true; // consumed before
                     SHOWN_IDS.add(id);
+                    added = true;
                     while (SHOWN_IDS.size() > 50) {
                         java.util.Iterator<Integer> it = SHOWN_IDS.iterator();
                         if (it == null || !it.hasNext()) break;
                         it.next(); it.remove();
                     }
                 }
-                sp.edit().putInt("adLastId", id).apply();
             }
+            ensureChannels(ctx);
             String link = (url == null || url.length() == 0) ? BASE : url;
             if (link.startsWith("/")) link = BASE + link; // relative SPA route
             Intent open = new Intent(ctx, MainActivity.class);
@@ -455,6 +518,15 @@ public class LivePollReceiver extends BroadcastReceiver {
             }
             ((NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE))
                     .notify(id != 0 ? id : (int) (System.currentTimeMillis() % 100000), b.build());
-        } catch (Exception e) {}
+            // v3.29: adLastId advances ONLY after a successful notify — an id
+            // whose notification failed is retried by the next poll
+            if (id > 0) sp.edit().putInt("adLastId", id).apply();
+            return true;
+        } catch (Exception e) {
+            if (added) {
+                synchronized (SHOWN_IDS) { SHOWN_IDS.remove(Integer.valueOf(id)); }
+            }
+            return false;
+        }
     }
 }

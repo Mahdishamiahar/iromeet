@@ -873,9 +873,11 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         appFg = true;
-        // back inside the app: the hub socket is the instant path — slow the
-        // poller down to its 10-min self-heal tick
-        try { LivePollReceiver.scheduleNext(this); } catch (Throwable t) {}
+        // v3.29 (bug 3): the web layer skips bcCheckMissed on Android, so the
+        // native poller is the ONLY catch-up path for missed ads. Fire ONE
+        // poll right now (it also re-books the next tick internally) instead
+        // of waiting up to a tick for ads that arrived while we were away.
+        try { LivePollReceiver.pollNow(this); } catch (Throwable t) {}
         if (netTicker == null) netTicker = new Runnable() { public void run() {
             if (!ticking) return;
             try { checkNet(); } catch (Exception e) {}
