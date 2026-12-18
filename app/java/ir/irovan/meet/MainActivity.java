@@ -11,6 +11,7 @@ import android.content.ClipData;
 import android.content.DialogInterface;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.graphics.drawable.GradientDrawable;
 import android.net.ConnectivityManager;
@@ -121,6 +122,26 @@ public class MainActivity extends Activity {
     // GET while it is true (the hub socket delivers ads instantly) and only
     // keeps a slow 10-min self-heal tick alive.
     static volatile boolean appFg;
+
+    // v3.30 (restored from v3.17): the instant-push service runs WITHOUT its
+    // persistent "iromeet" notification while the app is open and in use; it
+    // is promoted to a foreground service (notification appears) only when
+    // the user actually leaves the app or the screen turns off.
+    android.content.BroadcastReceiver screenOffR;
+
+    /** Send an action to AdPushService ("show" / "hide" persistent notification). */
+    void adPush(String action) {
+        try {
+            Intent i = new Intent(this, AdPushService.class);
+            i.setAction(action);
+            if (Build.VERSION.SDK_INT >= 26 && !("hide".equals(action)))
+                startForegroundService(i); // foreground start from onPause-like moments
+            else
+                startService(i);
+        } catch (Exception e) { // some OEMs block FGS starts — plain start as fallback
+            try { startService(new Intent(this, AdPushService.class).setAction(action)); } catch (Exception e2) {}
+        }
+    }
 
     @Override
     protected void onCreate(Bundle b) {
@@ -247,10 +268,22 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new Bridge(), "AndroidIromeet");
         buildUi();
         registerNet();
+        // v3.30: screen off = the app is no longer really in use — keep the
+        // push service foreground so OEM killers cannot cut the hub socket
+        // overnight (this is what made v3.13 deliver instantly at night too)
+        screenOffR = new android.content.BroadcastReceiver() { public void onReceive(android.content.Context c, Intent i) {
+            if (!inMeeting) adPush("show");
+        }};
+        try { registerReceiver(screenOffR, new IntentFilter(Intent.ACTION_SCREEN_OFF)); } catch (Exception e) {}
+        // v3.30: the 24/7 instant-push service is BACK (v3.18 had removed it
+        // for battery drain and the replacement poll proved too slow). It
+        // holds the hub WebSocket around the clock; while the app is open it
+        // runs WITHOUT a notification (adPush("hide") in onResume / setUserId).
+        // The adaptive poll stays as the Doze / net-off safety net.
+        try { startService(new Intent(this, AdPushService.class)); }
+        catch (Exception e) { try { startForegroundService(new Intent(this, AdPushService.class)); } catch (Exception e2) {} }
         // offline broadcast poll: keeps working even when the app is closed
-        // (internet on) — see LivePollReceiver. v3.18: the 24/7 push service
-        // was REMOVED (battery drain) — the adaptive poll + the WebView hub
-        // socket (while the app is open) are the only delivery paths now.
+        // (internet on) — see LivePollReceiver
         LivePollReceiver.scheduleNext(this);
         maybeBatteryPrompt();
         if (!isOnline()) applyOfflineMode(); // cache mode BEFORE the first load
@@ -365,6 +398,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         inst = null;
         appFg = false;
+        try { if (screenOffR != null) unregisterReceiver(screenOffR); } catch (Exception e) {}
         super.onDestroy();
     }
 
@@ -400,6 +434,11 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 26 && inMeeting && !isInPictureInPictureMode()) {
             try { enterPictureInPictureMode(pipParams()); } catch (Exception e) {}
         }
+        // v3.30: the user is leaving the app on purpose (Home / another app /
+        // recents) — promote the push service to foreground so Android keeps
+        // the hub WebSocket alive. During a meeting MeetingService already
+        // holds the process foreground, so no second notification is needed.
+        if (!inMeeting) adPush("show");
     }
 
     @Override
@@ -873,6 +912,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         appFg = true;
+        adPush("hide"); // v3.30: app in use — no persistent "iromeet" notification
         // v3.29 (bug 3): the web layer skips bcCheckMissed on Android, so the
         // native poller is the ONLY catch-up path for missed ads. Fire ONE
         // poll right now (it also re-books the next tick internally) instead
@@ -909,6 +949,7 @@ public class MainActivity extends Activity {
                         .putString("token", token == null ? "" : token)
                         .apply();
             } catch (Exception e) {}
+            adPush("hide"); // v3.30: app in use — run the push service with NO persistent notification
         }
 
         // broadcast ad from the admin panel (instant path via the WebView's

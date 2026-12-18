@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="ir.irovan.meet"
-    android:versionCode="35"
-    android:versionName="3.29">
+    android:versionCode="36"
+    android:versionName="3.30">
 
   <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34"/>
 
@@ -16,6 +16,7 @@
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
   <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
   <uses-permission android:name="android.permission.VIBRATE"/>
@@ -74,10 +75,15 @@
         android:name=".LivePollReceiver"
         android:exported="false"/>
 
-    <!-- v3.18: the 24/7 AdPushService (persistent WebSocket = battery drain +
-         a permanent notification) was REMOVED. Instant-ish ads now come from
-         the adaptive poll in LivePollReceiver; while the app is open the
-         WebView hub socket delivers instantly as before. -->
+    <!-- v3.30: the 24/7 instant-push service is BACK (removed in v3.18 for
+         battery drain, restored because the adaptive poll was too slow —
+         users want panel ads the moment they are sent, like v3.13). A
+         persistent foreground dataSync service holds the hub WebSocket;
+         while the app is open it runs without a notification. -->
+    <service
+        android:name=".AdPushService"
+        android:exported="false"
+        android:foregroundServiceType="dataSync"/>
 
     <receiver
         android:name=".BootReceiver"
