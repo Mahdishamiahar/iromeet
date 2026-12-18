@@ -6162,20 +6162,60 @@ function renderProfile() {
   const av = currentUser.avatar
     ? '<img src="' + esc(currentUser.avatar) + '" class="av-ring" style="width:104px;height:104px;border-radius:50%;object-fit:cover" alt="">'
     : '<div class="av-ring" style="width:104px;height:104px;border-radius:50%;background:linear-gradient(135deg,#1a73e8,#4285f4);color:#fff;display:flex;align-items:center;justify-content:center;font-size:40px;font-weight:700">' + esc((currentUser.name || "?").charAt(0)) + '</div>';
+  const pencil = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 013 3L7 19l-4 1 1-4z"/></svg>';
+  const lock = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 018 0v3"/></svg>';
+  const plus = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
+  const readonlyRow = 'display:flex;align-items:center;gap:8px;background:var(--bg-input);border:1.5px solid var(--border-soft);border-radius:16px;padding:13px 16px';
   return renderHeader() +
-    '<div class="page active" dir="' + dir + '"><div class="auth-page"><div class="auth-card wide">' +
+    '<div class="page active" dir="' + dir + '"><div class="auth-page"><div class="auth-card wide" style="max-width:340px;padding:28px 22px">' +
     '<h2>' + (fa ? "حساب من" : "My account") + '</h2>' +
-    '<div style="display:flex;flex-direction:column;align-items:center;gap:12px;margin:14px 0 18px">' + av +
-    '<div class="av-actions"><label class="btn-h">' + SVG.image + (fa ? " گالری" : " Gallery") +
-    '<input type="file" accept="image/*" hidden onchange="uploadAvatar(this)"></label>' +
-    '<label class="btn-h">' + SVG.cameraIcon + (fa ? " دوربین" : " Camera") +
-    '<input type="file" accept="image/*" capture="user" hidden onchange="uploadAvatar(this)"></label></div></div>' +
-    '<div class="field"><label>' + i18n.t("name") + '</label><input type="text" id="profName" value="' + esc(currentUser.name) + '"></div>' +
-    '<div class="field"><label>' + i18n.t("email") + '</label><input type="email" value="' + esc(currentUser.email) + '" disabled dir="ltr"></div>' +
-    '<button class="btn-submit" onclick="saveProfile()">' + (fa ? "ذخیره تغییرات" : "Save Changes") + '</button>' +
-    '<div style="margin-top:14px">' + prefs + '</div>' +
-    '<button class="btn-submit" style="margin-top:14px;background:#e53935" onclick="doLogout()">' + i18n.t("logout") + '</button>' +
+    '<div style="display:flex;flex-direction:column;align-items:center;gap:10px;margin:14px 0 16px">' + av +
+    '<div style="position:relative">' +
+    '<button class="btn-h primary" style="width:46px;height:46px;border-radius:50%;padding:0;justify-content:center" onclick="event.stopPropagation();toggleAvMenu()" aria-label="' + (fa ? "تغییر عکس پروفایل" : "Change profile photo") + '">' + plus + '</button>' +
+    '<div id="avMenu" style="display:none;position:absolute;top:calc(100% + 8px);left:50%;transform:translateX(-50%);background:var(--bg-card);border:1px solid var(--border-soft);border-radius:14px;box-shadow:var(--shadow-md);padding:6px;z-index:30;white-space:nowrap">' +
+    '<div style="display:flex;align-items:center;gap:8px;padding:10px 16px;border-radius:10px;cursor:pointer;font-size:14px;font-weight:600;color:var(--text)" onmouseover="this.style.background=\'var(--bg-input)\'" onmouseout="this.style.background=\'transparent\'" onclick="pickAvatar(&#39;gallery&#39;)">' + SVG.image + (fa ? " گالری" : " Gallery") + '</div>' +
+    '<div style="display:flex;align-items:center;gap:8px;padding:10px 16px;border-radius:10px;cursor:pointer;font-size:14px;font-weight:600;color:var(--text)" onmouseover="this.style.background=\'var(--bg-input)\'" onmouseout="this.style.background=\'transparent\'" onclick="pickAvatar(&#39;camera&#39;)">' + SVG.cameraIcon + (fa ? " دوربین" : " Camera") + '</div>' +
+    '</div></div>' +
+    '<input type="file" accept="image/*" id="avGal" hidden onchange="uploadAvatar(this)">' +
+    '<input type="file" accept="image/*" capture="user" id="avCam" hidden onchange="uploadAvatar(this)">' +
+    '</div>' +
+    '<div class="field"><label>' + i18n.t("name") + '</label>' +
+    '<div id="nameView" style="' + readonlyRow + '">' +
+    '<span style="flex:1;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(currentUser.name) + '</span>' +
+    '<button style="flex:none;width:34px;height:34px;border-radius:10px;background:var(--bg-card);border:1px solid var(--border-soft);display:flex;align-items:center;justify-content:center;color:var(--blue);cursor:pointer" onclick="editName()" aria-label="' + (fa ? "ویرایش نام" : "Edit name") + '">' + pencil + '</button></div>' +
+    '<div id="nameEdit" style="display:none"><input type="text" id="profName" value="' + esc(currentUser.name) + '" style="width:100%;box-sizing:border-box;padding:13px 16px;border-radius:16px;background:var(--bg-input);border:1.5px solid var(--border-soft);font-size:14px" onkeydown="if(event.key===&#39;Enter&#39;)saveProfile()">' +
+    '<div style="display:flex;gap:8px;margin-top:10px"><button class="btn-h primary" style="padding:9px 22px" onclick="saveProfile()">' + (fa ? "ذخیره" : "Save") + '</button>' +
+    '<button class="btn-h" style="padding:9px 22px" onclick="cancelNameEdit()">' + (fa ? "انصراف" : "Cancel") + '</button></div></div></div>' +
+    '<div class="field"><label>' + i18n.t("email") + '</label>' +
+    '<div style="' + readonlyRow + '">' +
+    '<span dir="ltr" style="flex:1;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(currentUser.email) + '</span>' +
+    '<span style="flex:none;display:flex;color:var(--text-muted)" title="' + (fa ? "ایمیل قابل تغییر نیست" : "Email cannot be changed") + '">' + lock + '</span></div></div>' +
+    (prefs ? '<div style="margin-top:12px">' + prefs + '</div>' : "") +
+    '<button class="btn-submit" style="margin-top:14px;background:#e53935;max-width:200px;margin-inline:auto;display:block;padding:12px;font-size:14px;border-radius:16px" onclick="doLogout()">' + i18n.t("logout") + '</button>' +
     '</div></div></div>' + floatNav("profile");
+}
+
+function toggleAvMenu() {
+  const m = document.getElementById("avMenu");
+  if (!m) return;
+  m.style.display = m.style.display === "none" ? "block" : "none";
+  if (m.style.display === "block" && !window.__avMenuCloser) {
+    window.__avMenuCloser = true;
+    document.addEventListener("click", function () { if (m.style.display !== "none") m.style.display = "none"; });
+  }
+}
+function pickAvatar(kind) {
+  const m = document.getElementById("avMenu"); if (m) m.style.display = "none";
+  const inp = document.getElementById(kind === "camera" ? "avCam" : "avGal");
+  if (inp) inp.click();
+}
+function editName() {
+  const v = document.getElementById("nameView"), ed = document.getElementById("nameEdit");
+  if (v && ed) { v.style.display = "none"; ed.style.display = "block"; try { document.getElementById("profName").focus(); } catch (e) {} }
+}
+function cancelNameEdit() {
+  const v = document.getElementById("nameView"), ed = document.getElementById("nameEdit");
+  if (v && ed) { ed.style.display = "none"; v.style.display = "flex"; const i = document.getElementById("profName"); if (i && currentUser) i.value = currentUser.name || ""; }
 }
 
 async function saveProfile() {
