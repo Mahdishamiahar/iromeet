@@ -1182,44 +1182,51 @@ async function handleAdmin(request, env, path, user) {
     if (link && !/^(https?:\/\/|\/)/.test(link)) return json({ ok: false, error: "لینک نامعتبر است" }, 400);
     await ensureBroadcast(env);
     const now = Date.now();
+    // v3.33: SCHEDULED SEND — sendAt in the future stores the row (sent=0) and
+    // the every-minute cron scheduler fans it out at the right minute.
+    // Accepted: epoch-ms number, or "YYYY-MM-DDTHH:mm" (Tehran, UTC+03:30).
+    let sendAt = 0;
+    if (b.sendAt) {
+      if (typeof b.sendAt === "number") sendAt = b.sendAt;
+      else {
+        const m = String(b.sendAt).match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/);
+        if (m) sendAt = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) - 210 * 60000;
+      }
+    }
+    const scheduleIt = sendAt > now + 30000;
     let id = 0;
     try {
       const r = await env.MEET_DB.prepare(
-        "INSERT INTO broadcasts (title, body, image, url, targets, created_at) VALUES (?,?,?,?,?,?)")
-        .bind(title, body, image, link, targets, now).run();
+        "INSERT INTO broadcasts (title, body, image, url, targets, created_at, send_at, sent) VALUES (?,?,?,?,?,?,?,?)")
+        .bind(title, body, image, link, targets, now, scheduleIt ? sendAt : 0, scheduleIt ? 0 : 1).run();
       id = r.meta.last_row_id;
     } catch (e) {
       return json({ ok: false, error: "خطای دیتابیس: " + String(e?.message || e) }, 500);
     }
-    const payload = { type: "ad", id, title, body, image, url: link, targets, ts: now };
+    if (scheduleIt) return json({ ok: true, id, scheduled: true, sendAt });
 
-    // instant push to every open app (Android WebView + browser)
-    let delivered = 0;
-    try {
-      const ur = await env.MEET_DB.prepare("SELECT id FROM users WHERE banned = 0 LIMIT 5000").all();
-      const ids = (ur.results || []).map(r => r.id);
-      // v3.32: anonymous app sockets (guests without an account) get the ad too
-      if (!ids.includes("anon")) ids.push("anon");
-      if (ids.length) {
-        const hub = env.HUB.get(env.HUB.idFromName("hub"));
-        const hr = await hub.fetch("https://hub/push", { method: "POST",
-          body: JSON.stringify({ userIds: ids, payload }) });
-        const hd = await hr.json();
-        delivered = (hd.delivered || []).length;
-      }
-    } catch (e) {}
-    // Web Push: REAL system notifications for browsers, even with the site
-    // closed. Skipped for android-only ads (the app has native notifications).
-    let pushed = 0;
-    try { pushed = await webPushFanout(env, payload, targets); } catch (e) {}
-    return json({ ok: true, id, delivered, pushed });
+    const payload = { type: "ad", id, title, body, image, url: link, targets, ts: now };
+    const fo = await fanoutBroadcast(env, payload, targets);
+    return json({ ok: true, id, delivered: fo.delivered, pushed: fo.pushed });
+  }
+
+  // v3.33: delete a notification from the history — a deleted row can never
+  // reach a device again (polls read straight from this table).
+  if (path === "/api/admin/broadcast" && request.method === "DELETE") {
+    await ensureBroadcast(env);
+    const u = new URL(request.url);
+    const id = parseInt(u.searchParams.get("id") || "0", 10) || 0;
+    if (!id) return json({ ok: false, error: "شناسه نامعتبر" }, 400);
+    try { await env.MEET_DB.prepare("DELETE FROM broadcasts WHERE id = ?").bind(id).run(); }
+    catch (e) { return json({ ok: false, error: "خطای دیتابیس" }, 500); }
+    return json({ ok: true });
   }
 
   if (path === "/api/admin/broadcasts" && request.method === "GET") {
     await ensureBroadcast(env);
     try {
       const r = await env.MEET_DB.prepare(
-        "SELECT id, title, body, image, url, targets, created_at FROM broadcasts ORDER BY id DESC LIMIT 20").all();
+        "SELECT id, title, body, image, url, targets, created_at, send_at, sent FROM broadcasts ORDER BY id DESC LIMIT 50").all();
       return json({ ok: true, items: r.results || [] });
     } catch (e) {
       return json({ ok: true, items: [] });
@@ -1239,9 +1246,65 @@ async function ensureBroadcast(env) {
       image TEXT DEFAULT '',
       url TEXT DEFAULT '',
       targets TEXT DEFAULT 'all',
-      created_at INTEGER NOT NULL
+      created_at INTEGER NOT NULL,
+      send_at INTEGER DEFAULT 0,
+      sent INTEGER DEFAULT 1
     )`).run();
   } catch (e) {}
+  // v3.33: upgrade pre-existing installs (ALTER errors are fine when the
+  // column already exists)
+  try { await env.MEET_DB.prepare("ALTER TABLE broadcasts ADD COLUMN send_at INTEGER DEFAULT 0").run(); } catch (e) {}
+  try { await env.MEET_DB.prepare("ALTER TABLE broadcasts ADD COLUMN sent INTEGER DEFAULT 1").run(); } catch (e) {}
+}
+
+// ==================== Fanout: hub sockets + Web Push (shared by instant and
+// scheduled sends) ====================
+async function fanoutBroadcast(env, payload, targets) {
+  let delivered = 0, pushed = 0;
+  // instant push to every open app (Android WebView + browser)
+  try {
+    const ur = await env.MEET_DB.prepare("SELECT id FROM users WHERE banned = 0 LIMIT 5000").all();
+    const ids = (ur.results || []).map(r => r.id);
+    // v3.32: anonymous app sockets (guests without an account) get the ad too
+    if (!ids.includes("anon")) ids.push("anon");
+    if (ids.length) {
+      const hub = env.HUB.get(env.HUB.idFromName("hub"));
+      const hr = await hub.fetch("https://hub/push", { method: "POST",
+        body: JSON.stringify({ userIds: ids, payload }) });
+      const hd = await hr.json();
+      delivered = (hd.delivered || []).length;
+    }
+  } catch (e) {}
+  // Web Push: REAL system notifications for browsers, even with the site
+  // closed. Skipped for android-only ads (the app has native notifications).
+  try { pushed = await webPushFanout(env, payload, targets); } catch (e) {}
+  return { delivered, pushed };
+}
+
+// ==================== Scheduled broadcast dispatcher ====================
+// Runs every minute from the worker's cron trigger (registered via the
+// /schedules REST endpoint in deploy_worker.sh). Picks up rows inserted with
+// a future send_at (sent=0) and fans them out the moment they are due —
+// identical to an instant send. A row is marked sent=1 AFTER the fanout, so
+// a crashed attempt retries on the next tick (at-least-once delivery).
+async function dispatchScheduledBroadcasts(env) {
+  await ensureBroadcast(env);
+  const now = Date.now();
+  let due = [];
+  try {
+    const r = await env.MEET_DB.prepare(
+      "SELECT id, title, body, image, url, targets, send_at FROM broadcasts WHERE sent = 0 AND send_at > 0 AND send_at <= ? ORDER BY id ASC LIMIT 5")
+      .bind(now).all();
+    due = r.results || [];
+  } catch (e) { return; }
+  for (const row of due) {
+    try {
+      const payload = { type: "ad", id: row.id, title: row.title, body: row.body,
+        image: row.image, url: row.url, targets: row.targets, ts: row.send_at };
+      await fanoutBroadcast(env, payload, row.targets);
+    } catch (e) {}
+    try { await env.MEET_DB.prepare("UPDATE broadcasts SET sent = 1 WHERE id = ?").bind(row.id).run(); } catch (e) {}
+  }
 }
 
 // ==================== Web Push — real system notifications in the browser ====
@@ -1443,11 +1506,26 @@ async function handleBroadcast(request, env, path, user) {
   // (broadcast content is public by design; the 401 gate kept guests deaf).
   await ensureBroadcast(env);
   const after = parseInt(u.searchParams.get("after") || "0", 10) || 0;
+  const now = Date.now();
   try {
+    // v3.33: latest = id of the newest SENT broadcast. Fresh installs first
+    // SYNC to it (silently) so the whole history never replays on a new
+    // device or after a reinstall / app update. Unsent (scheduled) rows are
+    // never visible here.
+    const lr = await env.MEET_DB.prepare("SELECT MAX(id) AS latest FROM broadcasts WHERE sent = 1").first();
+    const latest = (lr && lr.latest) || 0;
+    // after=0 (a device we know nothing about): only ads from the LAST
+    // 10 MINUTES are eligible — never the whole history.
+    if (after === 0) {
+      const rr = await env.MEET_DB.prepare(
+        "SELECT id, title, body, image, url, targets, created_at FROM broadcasts WHERE sent = 1 AND created_at > ? ORDER BY id DESC LIMIT 10")
+        .bind(now - 10 * 60 * 1000).all();
+      return json({ ok: true, items: rr.results || [], latest });
+    }
     const r = await env.MEET_DB.prepare(
-      "SELECT id, title, body, image, url, targets, created_at FROM broadcasts WHERE id > ? ORDER BY id DESC LIMIT 10")
+      "SELECT id, title, body, image, url, targets, created_at FROM broadcasts WHERE sent = 1 AND id > ? ORDER BY id DESC LIMIT 10")
       .bind(after).all();
-    return json({ ok: true, items: r.results || [] });
+    return json({ ok: true, items: r.results || [], latest });
   } catch (e) {
     return json({ ok: true, items: [] });
   }
@@ -2115,6 +2193,10 @@ export class UserHub {
 }
 
 export default {
+  // v3.33: cron trigger (every minute) dispatches scheduled broadcasts.
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(dispatchScheduledBroadcasts(env));
+  },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
@@ -6878,6 +6960,11 @@ function renderAdmin() {
             <button id="adSendBtn" class="btn-h primary" style="padding:10px 22px;background:#3390ec;color:#fff;border:0;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer">ارسال اعلان</button>
             <span id="adResult" style="font-size:13px;color:#6b7b8c"></span>
           </div>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+            <label for="adWhen" style="font-size:13px;color:#3d4f60">ارسال زمان‌بندی‌شده:</label>
+            <input id="adWhen" type="datetime-local" dir="ltr" style="padding:8px 10px;border:1px solid #dfe6ee;border-radius:10px;font-size:13px;background:#f8fafc">
+            <span style="font-size:12px;color:#8a99a8">خالی = ارسال فوری — به وقت تهران (UTC+03:30)</span>
+          </div>
           <div id="adPrev" style="display:none;border:1px solid #dfe6ee;border-radius:14px;overflow:hidden;max-width:420px">
             <div style="background:#1a73e8;color:#fff;padding:10px 14px;font-weight:600"><span id="adPrevTitle"></span></div>
             <img id="adPrevImg" style="display:none;width:100%;max-height:220px;object-fit:cover">
@@ -6885,6 +6972,7 @@ function renderAdmin() {
           </div>
         </div>
         <h3 style="margin:20px 0 10px;font-size:15px">اعلان‌های قبلی</h3>
+        <div style="font-size:12px;color:#8a99a8;margin-bottom:6px">اعلان‌های حذف‌شده دیگر هیچ‌وقت به دستگاه‌ها نمی‌رسند</div>
         <div id="adHistory" style="font-size:13px;color:#6b7b8c">—</div>
       </div>
     </div>
@@ -6935,13 +7023,21 @@ function adPanelInit() {
         body: document.getElementById("adBody").value.trim(),
         image: document.getElementById("adImage").value.trim(),
         url: document.getElementById("adLink").value.trim(),
-        targets: document.getElementById("adTargets").value
+        targets: document.getElementById("adTargets").value,
+        sendAt: document.getElementById("adWhen").value || ""
       });
       if (r && r.ok) {
-        document.getElementById("adResult").textContent =
-          "ارسال شد — آنی: " + (r.delivered || 0) + " دستگاه | بقیه هنگام باز کردن برنامه/سایت می‌بینند";
+        if (r.scheduled) {
+          var wd = new Date(r.sendAt || Date.now());
+          document.getElementById("adResult").textContent =
+            "زمان‌بندی شد ✓ — ارسال خودکار در " + wd.toLocaleDateString("fa-IR") + " " + wd.toLocaleTimeString("fa-IR", { hour: "2-digit", minute: "2-digit" });
+        } else {
+          document.getElementById("adResult").textContent =
+            "ارسال شد — آنی: " + (r.delivered || 0) + " دستگاه | بقیه هنگام باز کردن برنامه/سایت می‌بینند";
+        }
         document.getElementById("adTitle").value = "";
         document.getElementById("adBody").value = "";
+        document.getElementById("adWhen").value = "";
         adLoadHistory();
       } else {
         document.getElementById("adResult").textContent = (r && r.error) || "خطا در ارسال";
@@ -6966,16 +7062,33 @@ async function adLoadHistory() {
       var d = new Date(m.created_at || 0);
       var dt = d.toLocaleDateString("fa-IR") + " " + d.toLocaleTimeString("fa-IR", { hour: "2-digit", minute: "2-digit" });
       var tg = m.targets === "all" ? "همه" : m.targets === "android" ? "فقط اندروید" : "فقط وب";
+      var sched = "";
+      if (m.sent === 0 && m.send_at) {
+        var sd = new Date(m.send_at);
+        sched = '<span style="background:#fff4d6;color:#8a6d1a;border-radius:6px;padding:2px 8px;font-size:11px;white-space:nowrap">زمان‌بندی‌شده — ' +
+          sd.toLocaleDateString("fa-IR") + " " + sd.toLocaleTimeString("fa-IR", { hour: "2-digit", minute: "2-digit" }) + '</span> ';
+      }
       return '<div style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid #eef2f6">' +
         (m.image ? '<img src="' + esc(m.image) + '" style="width:46px;height:34px;object-fit:cover;border-radius:6px">' : '') +
         '<div style="flex:1;min-width:0"><div style="font-weight:600">' + esc(m.title) + '</div>' +
         '<div style="color:#6b7b8c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(m.body || "") + '</div></div>' +
-        '<div style="color:#6b7b8c;font-size:12px;white-space:nowrap">' + tg + ' — ' + dt + '</div></div>';
+        sched +
+        '<div style="color:#6b7b8c;font-size:12px;white-space:nowrap">' + tg + ' — ' + dt + '</div>' +
+        '<button onclick="adDelete(' + m.id + ')" title="حذف" style="background:#fde8e8;color:#c0392b;border:0;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap">حذف</button></div>';
     }).join("");
   } catch (e) {
     box.textContent = "—";
   }
 }
+
+// v3.33: remove a notification from history — deleted rows can never be
+// delivered again (clients read this table directly)
+async function adDelete(id) {
+  if (!confirm("این اعلان برای همیشه حذف شود؟ دیگر به هیچ دستگاهی نمی‌رسد.")) return;
+  try { await API.req("/api/admin/broadcast?id=" + id, "DELETE"); } catch (e) {}
+  adLoadHistory();
+}
+window.adDelete = adDelete;
 
 // ==================== Chats ====================
 let dmPoll = null, dmWith = null, dmLastId = 0;
@@ -7944,6 +8057,13 @@ function bcBanner(m) {
 function bcCheckMissed() {
   if (!currentUser || !currentUser.id || IR_ANDROID) return;
   API.req("/api/broadcasts?after=" + bcLastId).then(function(r) {
+    // v3.33: a browser we know nothing about (fresh storage) first syncs to
+    // the newest id — old notifications never replay on load
+    if (!bcLastId && r && r.latest) {
+      bcLastId = r.latest;
+      localStorage.setItem("ir_bc_last", String(r.latest));
+      return;
+    }
     var items = (r && r.items) || [];
     if (items.length) bcShow({ type: "ad", id: items[0].id, title: items[0].title,
       body: items[0].body, image: items[0].image, url: items[0].url, targets: items[0].targets });

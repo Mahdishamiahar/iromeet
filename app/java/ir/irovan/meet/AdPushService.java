@@ -19,6 +19,12 @@ import org.json.JSONObject;
  * battery reasons; the adaptive poll that replaced it proved too slow —
  * users want panel notifications the moment they are sent, like v3.13).
  *
+ * v3.33 — the persistent service notification shows NO status text any more
+ * ("اتصال لحظه‌ای فعال ✓" / "در حال اتصال…" removed per user request): just
+ * a silent, bare "iromeet" entry at the very bottom of the shade. Android
+ * requires SOME notification for a 24/7 foreground service — that tiny
+ * silent entry is what keeps the hub socket alive (Samsung cannot kill it).
+ *
  * v3.12 — INSTANT broadcast delivery for the APK, app open OR closed
  * (internet on). A persistent foreground service keeps one WebSocket open to
  * the server hub (wss://irovanai.cv/ws-hub/) around the clock — the same hub
@@ -43,8 +49,6 @@ public class AdPushService extends Service {
     private static final int NOTIF_ID = 2001;
 
     public static volatile boolean running = false;
-    /** v3.31: true while the hub socket is up — drives the status text. */
-    public static volatile boolean connected = false;
     private Thread worker;
     private volatile WsClient ws;
     private volatile boolean fgShown = false; // persistent notification currently visible?
@@ -108,7 +112,6 @@ public class AdPushService extends Service {
     @Override
     public void onDestroy() {
         running = false;
-        connected = false;
         if (watchdog != null) watchdog.removeCallbacksAndMessages(null);
         WsClient c = ws;
         if (c != null) try { c.close(); } catch (Exception e) {}
@@ -149,15 +152,11 @@ public class AdPushService extends Service {
                     public void onClosed() {}
                 });
                 ws = c;
-                connected = true;
-                refreshSvcNotif();
                 c.run(); // blocks until the socket closes
             } catch (Exception e) {
                 anonFallback = String.valueOf(e.getMessage()).contains("401");
             }
             ws = null;
-            connected = false;
-            refreshSvcNotif();
             if (!running) return;
             // a connection that lived over a minute was healthy -> retry fast
             if (System.currentTimeMillis() - t0 > 60000) backoff = 3000;
@@ -199,23 +198,18 @@ public class AdPushService extends Service {
             ch.setSound(null, null);
             nm.createNotificationChannel(ch);
         }
-        // deliberately bare: no Persian status text — just the app name, lowest
-        // importance (bottom of the shade, silent, never on the lock screen)
+        // v3.33: deliberately bare — NO status text at all (no
+        // "اتصال لحظه‌ای فعال ✓", no "در حال اتصال…"). Just the app name,
+        // lowest importance: silent, bottom of the shade, never on the lock
+        // screen. The notification exists only because Android mandates one
+        // for a foreground service — it is what keeps instant delivery alive.
         Notification.Builder b = MainActivity.nb(this, CH_SVC)
                 .setSmallIcon(R.mipmap.ic_launcher)
                 .setContentTitle("iromeet")
-                // v3.31: one glance tells the user the instant channel is alive
-                .setContentText(connected ? "اتصال لحظه‌ای فعال ✓" : "در حال اتصال…")
                 .setOngoing(true)
                 .setVisibility(Notification.VISIBILITY_SECRET);
         b.setPriority(Notification.PRIORITY_MIN);
         return b.build();
-    }
-
-    /** v3.31: re-post the persistent notification when the connection state flips. */
-    private void refreshSvcNotif() {
-        if (!fgShown) return;
-        try { startForeground(NOTIF_ID, svcNotification()); } catch (Exception e) {}
     }
 
     private static void sleep(long ms) {

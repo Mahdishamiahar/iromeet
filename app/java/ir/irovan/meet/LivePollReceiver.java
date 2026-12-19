@@ -257,11 +257,15 @@ public class LivePollReceiver extends BroadcastReceiver {
         // read now, so logged-out devices still receive ads (and the same
         // per-device adLastId dedup applies)
         int lastId = sp.getInt("adLastId", 0);
+        // v3.33: FIRST POLL EVER on this device (fresh install / reinstall /
+        // cleared data) — sync silently to the newest id, never replay history
+        boolean fresh = lastId == 0;
         boolean got = false;
 
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) new URL(BASE + "/api/broadcasts?after=" + lastId
+                    + (fresh ? "&sync=1" : "")
                     + (token.length() == 0 ? ""
                         : "&t=" + URLEncoder.encode(token, "UTF-8"))).openConnection();
             c.setConnectTimeout(6000);
@@ -289,8 +293,16 @@ public class LivePollReceiver extends BroadcastReceiver {
             // server returns the newest first (ORDER BY id DESC) — post them
             // OLDEST first so the adLastId dedup inside postAd (id must be
             // greater than the last shown id) lets every missed ad through
-            JSONArray items = new JSONObject(sb.toString()).optJSONArray("items");
-            if (items == null || items.length() == 0) return false;
+            // v3.33: `latest` = newest sent id on the server — a fresh device
+            // jumps straight past ALL history after showing the (rare) ads
+            // that are less than 10 minutes old
+            JSONObject resp = new JSONObject(sb.toString());
+            int latest = resp.optInt("latest", 0);
+            JSONArray items = resp.optJSONArray("items");
+            if (items == null || items.length() == 0) {
+                if (fresh && latest > 0) sp.edit().putInt("adLastId", latest).apply();
+                return false;
+            }
 
             // v3.29 (bug 2): adLastId only advances to ids that were truly
             // CONSUMED — either posted as a notification (postAd returned
@@ -327,6 +339,10 @@ public class LivePollReceiver extends BroadcastReceiver {
                     break; // post failed — retry the SAME id on the next poll
                 }
             }
+            // v3.33: a brand-new install must NEVER replay the whole history —
+            // after processing the genuinely-new ads (< 10 min old) jump the
+            // offset past every older broadcast
+            if (fresh && latest > consumed) consumed = latest;
             if (consumed > lastId) {
                 sp.edit().putInt("adLastId", consumed).apply();
                 got = true;

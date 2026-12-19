@@ -54,3 +54,14 @@ if d.get('success'):
 else:
     print('DEPLOY_FAIL', json.dumps(d.get('errors', d))[:800]); sys.exit(1)
 "
+
+# v3.33: register the every-minute cron trigger that dispatches scheduled
+# broadcasts (send_at <= now, sent=0 -> fanout). Idempotent.
+SCH=$(curl -s -X PUT -H "$H" -H "Content-Type: application/json" \
+  -d '[{"cron":"* * * * *"}]' \
+  "$API/accounts/$ACCT/workers/scripts/$SCRIPT_NAME/schedules")
+echo "$SCH" | python3 -c "
+import sys, json
+d = json.load(sys.stdin)
+print('SCHEDULES_OK' if d.get('success') else 'SCHEDULES_FAIL ' + json.dumps(d.get('errors', d))[:300])
+"
