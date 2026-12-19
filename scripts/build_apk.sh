@@ -25,8 +25,16 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 SDK=${SDK:-/home/z/my-project/scripts/android-sdk}
 BT=$SDK/build-tools/34.0.0
 PLAT=$SDK/platforms/android-34/android.jar
+
+# v3.33.1: the REAL keystore lives IN THE REPO (signing/) so every build —
+# local or CI — always signs with the same key as v3.13/v3.32. Never let the
+# script silently generate a throwaway key again: that is what happened once
+# (a sandbox reset deleted the local copy and users got an un-installable APK).
+KS=${KS:-$HERE/../signing/iromeet-signing.keystore}
+if [ ! -f "$KS" ]; then
+  KS=/home/z/my-project/scripts/iromeet.keystore
+fi
 APP=$HERE/../app
-KS=${KS:-/home/z/my-project/scripts/iromeet.keystore}
 ECJ=${ECJ:-/home/z/my-project/scripts/ecj.jar}
 STORE_DIR=$HERE/../bazaar-sdk   # bazaarUpdater + androidx core/lifecycle
 GDIR=$HERE/../google-sdk        # Credential Manager / GMS stack
@@ -178,13 +186,18 @@ PYEOF
   echo "== zipalign =="
   "$BT/zipalign" -f 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
 
-  echo "== keystore =="
+  echo "== keystore (fingerprint check) =="
   if [ ! -f "$KS" ]; then
+    echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
+    echo "!! WARNING: real keystore missing — generating a THROWAWAY key."
+    echo "!! The APK will NOT install over existing releases."
+    echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
     keytool -genkeypair -keystore "$KS" -alias iromeet \
       -keyalg RSA -keysize 2048 -validity 10000 \
       -storepass iromeet2026 -keypass iromeet2026 \
       -dname "CN=iromeet, O=Irovan, C=IR"
   fi
+  keytool -list -v -keystore "$KS" -storepass iromeet2026 -alias iromeet 2>/dev/null | grep "SHA256:" | head -1
 
   echo "== sign =="
   APK_OUT=$HERE/../build/iromeet-v$VER-$STORE.apk
