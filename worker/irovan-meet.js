@@ -1147,11 +1147,102 @@ async function handleAdmin(request, env, path, user) {
 
   if (path === "/api/admin/users" && request.method === "GET") {
     try {
-      const result = await env.MEET_DB.prepare("SELECT id, email, name, role, banned, created_at FROM users ORDER BY created_at DESC LIMIT 100").all();
-      return json({ ok: true, users: result.results || [] });
+      // v3.35: ?q= searches by name or email (live filter in the panel)
+      const u = new URL(request.url);
+      const q = String(u.searchParams.get("q") || "").trim().slice(0, 60);
+      let r;
+      if (q) {
+        const like = "%" + q.replace(/[%_]/g, "") + "%";
+        r = await env.MEET_DB.prepare(
+          "SELECT id, email, name, role, banned, created_at FROM users WHERE name LIKE ? OR email LIKE ? ORDER BY created_at DESC LIMIT 100").bind(like, like).all();
+      } else {
+        r = await env.MEET_DB.prepare("SELECT id, email, name, role, banned, created_at FROM users ORDER BY created_at DESC LIMIT 100").all();
+      }
+      return json({ ok: true, users: r.results || [] });
     } catch(e) {
       return json({ ok: true, users: [] });
     }
+  }
+
+  // v3.35: ban / unban a user
+  if (path === "/api/admin/ban" && request.method === "POST") {
+    let b = null;
+    try { b = await request.json(); } catch (e) {}
+    const userId = String((b && b.userId) || "");
+    const banned = (b && b.banned) ? 1 : 0;
+    if (!userId) return json({ ok: false, error: "شناسه نامعتبر" }, 400);
+    try {
+      await env.MEET_DB.prepare("UPDATE users SET banned = ? WHERE id = ?").bind(banned, userId).run();
+      return json({ ok: true, banned });
+    } catch (e) { return json({ ok: false, error: "خطای دیتابیس" }, 500); }
+  }
+
+  // v3.35: personal notification — goes ONLY to this user (hub socket + Web
+  // Push), never to the public broadcast feed
+  if (path === "/api/admin/notify-user" && request.method === "POST") {
+    let b = null;
+    try { b = await request.json(); } catch (e) {}
+    const userId = String((b && b.userId) || "").slice(0, 32);
+    const title = String((b && b.title) || "").trim().slice(0, 80);
+    const body = String((b && b.body) || "").trim().slice(0, 300);
+    const image = String((b && b.image) || "").trim().slice(0, 500);
+    const link = String((b && b.url) || "").trim().slice(0, 500);
+    if (!userId || !title) return json({ ok: false, error: "عنوان و کاربر الزامی است" }, 400);
+    if (image && !/^https:\/\//.test(image)) return json({ ok: false, error: "آدرس عکس باید https باشد" }, 400);
+    let target = null;
+    try { target = await env.MEET_DB.prepare("SELECT id, name, banned FROM users WHERE id = ?").bind(userId).first(); } catch (e) {}
+    if (!target) return json({ ok: false, error: "کاربر پیدا نشد" }, 404);
+    await ensureBroadcast(env);
+    const now = Date.now();
+    let id = 0;
+    try {
+      const r = await env.MEET_DB.prepare(
+        "INSERT INTO broadcasts (title, body, image, url, targets, created_at, send_at, sent, target_user) VALUES (?,?,?,?,?,?,?,?,?)")
+        .bind(title, body, image, link, "all", now, 0, 1, userId).run();
+      id = r.meta.last_row_id;
+    } catch (e) {
+      return json({ ok: false, error: "خطای دیتابیس: " + String(e?.message || e) }, 500);
+    }
+    const payload = { type: "ad", id, title, body, image, url: link, targets: "all", ts: now };
+    let delivered = 0, pushed = 0;
+    try {
+      const hub = env.HUB.get(env.HUB.idFromName("hub"));
+      const hr = await hub.fetch("https://hub/push", { method: "POST",
+        body: JSON.stringify({ userIds: [userId], payload }) });
+      const hd = await hr.json();
+      delivered = (hd.delivered || []).length;
+    } catch (e) {}
+    try { pushed = await webPushToUser(env, userId, payload); } catch (e) {}
+    return json({ ok: true, id, delivered, pushed, name: target.name });
+  }
+
+  // v3.35: LIVE dashboard — open hub sockets (right now) + 7-day trends
+  // (new users / meetings / participant joins, Tehran-timezone days)
+  if (path === "/api/admin/live" && request.method === "GET") {
+    let live = { total: 0, users: 0, anon: 0 };
+    try {
+      const stub = env.HUB.get(env.HUB.idFromName("hub"));
+      const hr = await stub.fetch("https://hub/count");
+      live = await hr.json();
+    } catch (e) {}
+    const TOTZ = 12600000; // Tehran UTC+03:30 offset in ms
+    const since = Date.now() - 7 * 86400000;
+    const today = Math.floor((Date.now() + TOTZ) / 86400000);
+    const days = []; // index 0 = 6 days ago ... 6 = today
+    for (let i = 0; i < 7; i++) days.push({ day: today - 6 + i, users: 0, rooms: 0, joins: 0 });
+    const byDay = (rows, col) => { for (const r of (rows || [])) { const i = r.d - (today - 6); if (i >= 0 && i < 7) days[i][col] = r.c; } };
+    try {
+      const q1 = await env.MEET_DB.prepare(
+        "SELECT CAST((created_at + ?) / 86400000 AS INTEGER) d, COUNT(*) c FROM users WHERE created_at > ? GROUP BY d").bind(TOTZ, since).all();
+      byDay(q1.results, "users");
+      const q2 = await env.MEET_DB.prepare(
+        "SELECT CAST((created_at + ?) / 86400000 AS INTEGER) d, COUNT(*) c FROM rooms WHERE created_at > ? GROUP BY d").bind(TOTZ, since).all();
+      byDay(q2.results, "rooms");
+      const q3 = await env.MEET_DB.prepare(
+        "SELECT CAST((joined_at + ?) / 86400000 AS INTEGER) d, COUNT(*) c FROM room_participants WHERE joined_at > ? GROUP BY d").bind(TOTZ, since).all();
+      byDay(q3.results, "joins");
+    } catch (e) {}
+    return json({ ok: true, live, days });
   }
 
   if (path === "/api/admin/rooms" && request.method === "GET") {
@@ -1226,8 +1317,17 @@ async function handleAdmin(request, env, path, user) {
     await ensureBroadcast(env);
     try {
       const r = await env.MEET_DB.prepare(
-        "SELECT id, title, body, image, url, targets, created_at, send_at, sent FROM broadcasts ORDER BY id DESC LIMIT 50").all();
-      return json({ ok: true, items: r.results || [] });
+        "SELECT id, title, body, image, url, targets, created_at, send_at, sent, target_user FROM broadcasts ORDER BY id DESC LIMIT 50").all();
+      // resolve personal notification targets to display names
+      const names = {};
+      const tids = [...new Set((r.results || []).map(x => x.target_user).filter(Boolean))];
+      for (const tid of tids) {
+        try {
+          const t = await env.MEET_DB.prepare("SELECT name FROM users WHERE id = ?").bind(tid).first();
+          names[tid] = t ? t.name : tid;
+        } catch (e) { names[tid] = tid; }
+      }
+      return json({ ok: true, items: r.results || [], names });
     } catch (e) {
       return json({ ok: true, items: [] });
     }
@@ -1255,6 +1355,24 @@ async function ensureBroadcast(env) {
   // column already exists)
   try { await env.MEET_DB.prepare("ALTER TABLE broadcasts ADD COLUMN send_at INTEGER DEFAULT 0").run(); } catch (e) {}
   try { await env.MEET_DB.prepare("ALTER TABLE broadcasts ADD COLUMN sent INTEGER DEFAULT 1").run(); } catch (e) {}
+  // v3.35: personal (single-user) notifications are stored here so the panel
+  // history shows them too; public reads exclude rows with a target_user.
+  try { await env.MEET_DB.prepare("ALTER TABLE broadcasts ADD COLUMN target_user TEXT DEFAULT ''").run(); } catch (e) {}
+}
+
+// v3.35: Web Push to ONE user only (personal notification)
+async function webPushToUser(env, userId, payload) {
+  await ensurePushTable(env);
+  let subs = [];
+  try {
+    const r = await env.MEET_DB.prepare("SELECT endpoint, p256dh, auth FROM push_subs WHERE user_id = ?").bind(userId).all();
+    subs = r.results || [];
+  } catch (e) { return 0; }
+  let sent = 0;
+  await Promise.allSettled(subs.map(async (s) => {
+    try { if ((await webPushSend(env, s, payload)) === "sent") sent++; } catch (e) {}
+  }));
+  return sent;
 }
 
 // ==================== Fanout: hub sockets + Web Push (shared by instant and
@@ -1512,18 +1630,19 @@ async function handleBroadcast(request, env, path, user) {
     // SYNC to it (silently) so the whole history never replays on a new
     // device or after a reinstall / app update. Unsent (scheduled) rows are
     // never visible here.
-    const lr = await env.MEET_DB.prepare("SELECT MAX(id) AS latest FROM broadcasts WHERE sent = 1").first();
+    const lr = await env.MEET_DB.prepare("SELECT MAX(id) AS latest FROM broadcasts WHERE sent = 1 AND (target_user IS NULL OR target_user = '')").first();
     const latest = (lr && lr.latest) || 0;
     // after=0 (a device we know nothing about): only ads from the LAST
-    // 10 MINUTES are eligible — never the whole history.
+    // 10 MINUTES are eligible — never the whole history. Personal (single
+    // user) notifications are never served here.
     if (after === 0) {
       const rr = await env.MEET_DB.prepare(
-        "SELECT id, title, body, image, url, targets, created_at FROM broadcasts WHERE sent = 1 AND created_at > ? ORDER BY id DESC LIMIT 10")
+        "SELECT id, title, body, image, url, targets, created_at FROM broadcasts WHERE sent = 1 AND created_at > ? AND (target_user IS NULL OR target_user = '') ORDER BY id DESC LIMIT 10")
         .bind(now - 10 * 60 * 1000).all();
       return json({ ok: true, items: rr.results || [], latest });
     }
     const r = await env.MEET_DB.prepare(
-      "SELECT id, title, body, image, url, targets, created_at FROM broadcasts WHERE sent = 1 AND id > ? ORDER BY id DESC LIMIT 10")
+      "SELECT id, title, body, image, url, targets, created_at FROM broadcasts WHERE sent = 1 AND id > ? AND (target_user IS NULL OR target_user = '') ORDER BY id DESC LIMIT 10")
       .bind(after).all();
     return json({ ok: true, items: r.results || [], latest });
   } catch (e) {
@@ -2173,6 +2292,15 @@ export class UserHub {
       const pair = new WebSocketPair();
       this.state.acceptWebSocket(pair[1], [uid]);
       return new Response(null, { status: 101, webSocket: pair[0] });
+    }
+
+    if (url.pathname === "/count") {
+      // v3.35: live stats for the admin panel — total open hub sockets,
+      // split into identified users and anonymous (guest) app sockets.
+      const all = this.state.getWebSockets();
+      const anon = this.state.getWebSockets(["anon"]).length;
+      return new Response(JSON.stringify({ total: all.length, anon, users: all.length - anon }),
+        { headers: { "Content-Type": "application/json" } });
     }
 
     if (url.pathname === "/push" && request.method === "POST") {
@@ -6940,9 +7068,39 @@ function renderAdmin() {
     <div class="dash-content" style="max-width:900px;margin:0 auto">
       <h2>\${SVG.shield} Admin Panel</h2>
       <div class="stat-grid" id="adminStats">
-        <div class="stat-card"><div class="label">Users</div><div class="value" id="aStatUsers">—</div></div>
-        <div class="stat-card"><div class="label">Total Rooms</div><div class="value" id="aStatRooms">—</div></div>
-        <div class="stat-card"><div class="label">Active Rooms</div><div class="value" id="aStatActive">—</div></div>
+        <div class="stat-card"><div class="label">دستگاه‌های متصل (لحظه‌ای)</div><div class="value" id="aStatLive">—</div></div>
+        <div class="stat-card"><div class="label">کاربران</div><div class="value" id="aStatUsers">—</div></div>
+        <div class="stat-card"><div class="label">کل جلسات</div><div class="value" id="aStatRooms">—</div></div>
+        <div class="stat-card"><div class="label">جلسات فعال</div><div class="value" id="aStatActive">—</div></div>
+      </div>
+      <div id="livePanel" style="margin-top:14px;background:#fff;border-radius:16px;padding:18px;box-shadow:0 4px 16px rgba(0,0,0,.08)">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+          <h3 style="margin:0;font-size:15px">۷ روز اخیر</h3>
+          <div style="font-size:12px;color:#6b7b8c;display:flex;gap:14px">
+            <span><span style="display:inline-block;width:10px;height:10px;background:#3390ec;border-radius:3px"></span> کاربران جدید</span>
+            <span><span style="display:inline-block;width:10px;height:10px;background:#22b573;border-radius:3px"></span> جلسات</span>
+            <span><span style="display:inline-block;width:10px;height:10px;background:#f59e0b;border-radius:3px"></span> ورود به جلسه</span>
+          </div>
+        </div>
+        <div id="aChart" dir="ltr" style="display:flex;align-items:flex-end;gap:10px;height:110px;margin-top:14px"></div>
+        <div id="aChartDays" dir="ltr" style="display:flex;gap:10px;margin-top:4px"></div>
+      </div>
+      <div id="userPanel" style="margin-top:14px;background:#fff;border-radius:16px;padding:18px;box-shadow:0 4px 16px rgba(0,0,0,.08)">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+          <h3 style="margin:0;font-size:15px">مدیریت کاربران</h3>
+          <input id="userSearch" placeholder="جستجوی نام یا ایمیل..." style="padding:8px 12px;border:1px solid #dfe6ee;border-radius:10px;font-size:13px;min-width:220px">
+        </div>
+        <div id="userList" style="margin-top:10px;font-size:13px;color:#3d4f60">—</div>
+        <div id="notifyForm" style="display:none;margin-top:14px;border-top:1px solid #eef2f6;padding-top:12px">
+          <div style="font-size:13px;margin-bottom:8px">اعلان شخصی برای: <b id="nuName"></b></div>
+          <input id="nuTitle" placeholder="عنوان اعلان" maxlength="80" style="width:100%;padding:9px 12px;border:1px solid #dfe6ee;border-radius:10px;font-size:13px;margin-bottom:8px;box-sizing:border-box">
+          <textarea id="nuBody" placeholder="متن پیام" maxlength="300" rows="2" style="width:100%;padding:9px 12px;border:1px solid #dfe6ee;border-radius:10px;font-size:13px;resize:vertical;box-sizing:border-box"></textarea>
+          <div style="display:flex;gap:10px;align-items:center;margin-top:8px;flex-wrap:wrap">
+            <button id="nuSend" style="padding:8px 18px;background:#3390ec;color:#fff;border:0;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer">ارسال شخصی</button>
+            <button id="nuCancel" style="padding:8px 14px;background:#eef2f6;color:#3d4f60;border:0;border-radius:10px;font-size:13px;cursor:pointer">انصراف</button>
+            <span id="nuResult" style="font-size:12px;color:#6b7b8c"></span>
+          </div>
+        </div>
       </div>
       <div id="adPanel" style="margin-top:18px;background:#fff;border-radius:16px;padding:18px;box-shadow:0 4px 16px rgba(0,0,0,.08)">
         <h3 style="margin:0 0 12px;font-size:17px">ارسال اعلان تبلیغاتی</h3>
@@ -6989,6 +7147,137 @@ async function initAdmin() {
     }
   } catch(e) {}
   adPanelInit();
+  livePanelInit();
+  userPanelInit();
+}
+
+// ==================== Live dashboard (v3.35) ====================
+var _aLiveTimer = null;
+function livePanelInit() {
+  liveRefresh();
+  if (_aLiveTimer) clearInterval(_aLiveTimer);
+  _aLiveTimer = setInterval(liveRefresh, 30000); // every 30 s
+}
+
+async function liveRefresh() {
+  try {
+    var r = await API.req("/api/admin/live");
+    if (!r || !r.ok) return;
+    var lv = r.live || {};
+    document.getElementById("aStatLive").textContent = (lv.total || 0) + " (" + (lv.users || 0) + " عضو + " + (lv.anon || 0) + " مهمان)";
+    renderWeekChart(r.days || []);
+  } catch (e) {}
+}
+
+function renderWeekChart(days) {
+  var box = document.getElementById("aChart");
+  var dl = document.getElementById("aChartDays");
+  if (!box) return;
+  var max = 1;
+  days.forEach(function(d) { max = Math.max(max, d.users || 0, d.rooms || 0, d.joins || 0); });
+  box.innerHTML = days.map(function(d) {
+    return '<div style="flex:1;display:flex;align-items:flex-end;justify-content:center;gap:3px;height:100%">' +
+      bar(d.users, max, "#3390ec") + bar(d.rooms, max, "#22b573") + bar(d.joins, max, "#f59e0b") + '</div>';
+  }).join("");
+  dl.innerHTML = days.map(function(d, i) {
+    var dt = new Date();
+    dt.setDate(dt.getDate() - (6 - i));
+    return '<div style="flex:1;text-align:center;font-size:11px;color:#8a99a8">' +
+      dt.toLocaleDateString("fa-IR", { weekday: "short" }) + '</div>';
+  }).join("");
+}
+function bar(v, max, color) {
+  var h = Math.round((v / max) * 100);
+  var t = v > 0 ? String(v) : "";
+  return '<div title="' + v + '" style="width:12px;max-width:33%;height:' + Math.max(h, 3) + '%;background:' + color + ';border-radius:4px 4px 0 0;position:relative"><span style="position:absolute;top:-14px;left:50%;transform:translateX(-50%);font-size:10px;color:#6b7b8c">' + t + '</span></div>';
+}
+
+// ==================== User management (v3.35) ====================
+var _userTarget = null, _userSearchT = null, _usersById = {};
+function userPanelInit() {
+  var s = document.getElementById("userSearch");
+  if (s && !s._bound) {
+    s._bound = true;
+    s.addEventListener("input", function() {
+      clearTimeout(_userSearchT);
+      _userSearchT = setTimeout(function() { loadUsers(s.value.trim()); }, 300);
+    });
+  }
+  var send = document.getElementById("nuSend");
+  if (send && !send._bound) {
+    send._bound = true;
+    send.addEventListener("click", sendPersonal);
+    document.getElementById("nuCancel").addEventListener("click", function() {
+      document.getElementById("notifyForm").style.display = "none";
+      _userTarget = null;
+    });
+  }
+  loadUsers("");
+}
+
+async function loadUsers(q) {
+  var box = document.getElementById("userList");
+  if (!box) return;
+  try {
+    var r = await API.req("/api/admin/users" + (q ? "?q=" + encodeURIComponent(q) : ""));
+    var us = (r && r.users) || [];
+    if (!us.length) { box.textContent = q ? "چیزی پیدا نشد" : "هنوز کاربری ثبت نشده"; return; }
+    _usersById = {};
+    box.innerHTML = us.map(function(u) {
+      _usersById[u.id] = u;
+      var d = new Date(u.created_at || 0);
+      var dt = d.toLocaleDateString("fa-IR");
+      var badge = u.banned
+        ? '<span style="background:#fde8e8;color:#c0392b;border-radius:6px;padding:2px 8px;font-size:11px">بن‌شده</span>'
+        : '<span style="background:#e8f6ee;color:#1e8e4e;border-radius:6px;padding:2px 8px;font-size:11px">عادی</span>';
+      var role = u.role === "admin" ? '<span style="background:#fff4d6;color:#8a6d1a;border-radius:6px;padding:2px 8px;font-size:11px">مدیر</span>' : '';
+      return '<div style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid #eef2f6;flex-wrap:wrap">' +
+        '<div style="flex:1;min-width:150px"><div style="font-weight:600">' + esc(u.name || "") + '</div>' +
+        '<div dir="ltr" style="color:#6b7b8c;font-size:12px;text-align:right">' + esc(u.email || "") + '</div></div>' +
+        badge + role +
+        '<div style="color:#8a99a8;font-size:12px;white-space:nowrap">' + dt + '</div>' +
+        '<button onclick="adNotify(\'' + u.id + '\')" style="background:#e8f1fd;color:#3390ec;border:0;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:600;cursor:pointer">اعلان شخصی</button>' +
+        '<button onclick="adBan(\'' + u.id + '\',' + (u.banned ? 0 : 1) + ')" style="background:' + (u.banned ? '#e8f6ee;color:#1e8e4e' : '#fde8e8;color:#c0392b') + ';border:0;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:600;cursor:pointer">' + (u.banned ? 'رفع بن' : 'بن') + '</button>' +
+        '</div>';
+    }).join("");
+  } catch (e) { box.textContent = "—"; }
+}
+
+async function adBan(id, banned) {
+  if (banned && !confirm("این کاربر بن شود؟ دیگر نمی‌تواند وارد شود یا جلسه بسازد.")) return;
+  if (!banned && !confirm("بن این کاربر رفع شود؟")) return;
+  try { await API.req("/api/admin/ban", "POST", { userId: id, banned: banned }); } catch (e) {}
+  loadUsers(document.getElementById("userSearch").value.trim());
+}
+
+function adNotify(id) {
+  var u = _usersById[id] || {};
+  _userTarget = { id: id, name: u.name || id };
+  document.getElementById("nuName").textContent = _userTarget.name;
+  document.getElementById("nuTitle").value = "";
+  document.getElementById("nuBody").value = "";
+  document.getElementById("nuResult").textContent = "";
+  document.getElementById("notifyForm").style.display = "block";
+  document.getElementById("nuTitle").focus();
+}
+
+async function sendPersonal() {
+  if (!_userTarget) return;
+  var title = document.getElementById("nuTitle").value.trim();
+  if (!title) { document.getElementById("nuResult").textContent = "عنوان را بنویسید"; return; }
+  var res = document.getElementById("nuResult");
+  res.textContent = "در حال ارسال...";
+  try {
+    var r = await API.req("/api/admin/notify-user", "POST", {
+      userId: _userTarget.id,
+      title: title,
+      body: document.getElementById("nuBody").value.trim()
+    });
+    res.textContent = r && r.ok
+      ? "ارسال شد ✓ — آنی: " + (r.delivered || 0) + " دستگاه | نوتیفیکیشن سیستم: " + (r.pushed || 0)
+      : (r && r.error) || "خطا در ارسال";
+    if (r && r.ok) adLoadHistory();
+  } catch (e) { res.textContent = "خطا در ارسال"; }
 }
 
 // ==================== Broadcast panel logic ====================
@@ -7061,7 +7350,9 @@ async function adLoadHistory() {
     box.innerHTML = items.map(function(m) {
       var d = new Date(m.created_at || 0);
       var dt = d.toLocaleDateString("fa-IR") + " " + d.toLocaleTimeString("fa-IR", { hour: "2-digit", minute: "2-digit" });
-      var tg = m.targets === "all" ? "همه" : m.targets === "android" ? "فقط اندروید" : "فقط وب";
+      var tg = m.target_user
+        ? '<span style="background:#e8f1fd;color:#3390ec;border-radius:6px;padding:2px 8px;font-size:11px;white-space:nowrap">شخصی — ' + esc((r.names && r.names[m.target_user]) || m.target_user) + '</span> '
+        : (m.targets === "all" ? "همه" : m.targets === "android" ? "فقط اندروید" : "فقط وب");
       var sched = "";
       if (m.sent === 0 && m.send_at) {
         var sd = new Date(m.send_at);
@@ -7089,6 +7380,8 @@ async function adDelete(id) {
   adLoadHistory();
 }
 window.adDelete = adDelete;
+window.adBan = adBan;
+window.adNotify = adNotify;
 
 // ==================== Chats ====================
 let dmPoll = null, dmWith = null, dmLastId = 0;
