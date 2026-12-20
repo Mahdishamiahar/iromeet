@@ -3150,7 +3150,7 @@ const API = {
         await new Promise(res => setTimeout(res, 600 + (2 - tryLeft) * 700));
         return this.req(path, method, body, tryLeft - 1);
       }
-      return { ok: false, netDown: true, error: i18n.lang === "fa" ? "اتصال به سرور برقرار نشد؛ اینترنت را بررسی کنید" : "Could not reach the server" };
+      return { ok: false, netDown: true, error: i18n.lang === "fa" ? "اینترنت خاموش است؛ لطفاً آن را روشن کنید" : "Could not reach the server" };
     } finally {
       if (typeof IrvLoad !== "undefined") IrvLoad.done();
     }

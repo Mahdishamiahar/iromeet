@@ -647,7 +647,7 @@ public class MainActivity extends Activity {
         barBg.setCornerRadius(dp(16));
         offlineBar.setBackground(barBg);
         TextView bt = new TextView(this);
-        bt.setText("اینترنت قطع است");
+        bt.setText("اینترنت خاموش است؛ لطفاً آن را روشن کنید");
         bt.setTextColor(0xFFFFFFFF);
         bt.setTextSize(13);
         bt.setPadding(dp(12), dp(6), dp(12), dp(6));
@@ -663,7 +663,7 @@ public class MainActivity extends Activity {
         vpnBg.setCornerRadii(new float[]{ dp(14), dp(14), dp(14), dp(14), 0, 0, 0, 0 });
         vpnBar.setBackground(vpnBg);
         TextView vt = new TextView(this);
-        vt.setText("VPN روشن است — ممکنه باعث اختلال در تماس یا کندی سرعت بشه؛ بهتره خاموشش کنی");
+        vt.setText("برای عملکرد بهتر، فیلترشکن را خاموش کنید");
         vt.setTextColor(0xFF111827);
         vt.setTextSize(13);
         vt.setPadding(dp(10), dp(10), dp(10), dp(10));
@@ -699,7 +699,7 @@ public class MainActivity extends Activity {
         offlineCard.addView(logo, new LinearLayout.LayoutParams(dp(72), dp(72)));
 
         TextView t1 = new TextView(this);
-        t1.setText("اینترنت وصل نیست");
+        t1.setText("اینترنت خاموش است؛ لطفاً آن را روشن کنید");
         t1.setTextColor(0xFFFFFFFF);
         t1.setTextSize(19);
         t1.setTypeface(null, android.graphics.Typeface.BOLD);
@@ -707,7 +707,7 @@ public class MainActivity extends Activity {
         offlineCard.addView(t1);
 
         TextView t2 = new TextView(this);
-        t2.setText("برای استفاده از iromeet لطفاً وای‌فای یا اینترنت موبایل را روشن کنید.");
+        t2.setText("برای استفاده از iromeet وای‌فای یا اینترنت موبایل را روشن کنید.");
         t2.setTextColor(0xFFCBD5E1);
         t2.setTextSize(14);
         t2.setGravity(Gravity.CENTER);
@@ -876,7 +876,7 @@ public class MainActivity extends Activity {
         if (loadFailCard != null) loadFailCard.setVisibility(View.GONE);
         if (loadFailAuto != null) ui.removeCallbacks(loadFailAuto);
         if (!isOnline()) {
-            Toast.makeText(this, "هنوز اینترنت وصل نیست — لطفاً اول اینترنت را روشن کنید", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "اینترنت خاموش است؛ لطفاً آن را روشن کنید", Toast.LENGTH_LONG).show();
             return;
         }
         try { web.reload(); } catch (Exception e) {}
@@ -885,7 +885,7 @@ public class MainActivity extends Activity {
     void onRetry() {
         checkNet();
         if (offlineShown || !isOnline()) {
-            Toast.makeText(this, "هنوز اینترنت وصل نیست — لطفاً اول اینترنت را روشن کنید", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "اینترنت خاموش است؛ لطفاً آن را روشن کنید", Toast.LENGTH_LONG).show();
         }
     }
 
