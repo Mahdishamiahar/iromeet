@@ -1,0 +1,7 @@
+name = "iromeet-bot"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+
+[[kv_namespaces]]
+binding = "BOT_KV"
+id = "308a2f7a3e9a4fcc9920550c2736e3e5"
