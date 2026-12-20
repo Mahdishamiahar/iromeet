@@ -7311,8 +7311,8 @@ async function loadUsers(q) {
         '<div dir="ltr" style="color:#6b7b8c;font-size:12px;text-align:right">' + esc(u.email || "") + '</div></div>' +
         badge + role +
         '<div style="color:#8a99a8;font-size:12px;white-space:nowrap">' + dt + '</div>' +
-        '<button onclick="adNotify(\'' + u.id + '\')" style="background:#e8f1fd;color:#3390ec;border:0;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:600;cursor:pointer">اعلان شخصی</button>' +
-        '<button onclick="adBan(\'' + u.id + '\',' + (u.banned ? 0 : 1) + ')" style="background:' + (u.banned ? '#e8f6ee;color:#1e8e4e' : '#fde8e8;color:#c0392b') + ';border:0;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:600;cursor:pointer">' + (u.banned ? 'رفع بن' : 'بن') + '</button>' +
+        '<button onclick="adNotify(&#39;' + u.id + '&#39;)" style="background:#e8f1fd;color:#3390ec;border:0;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:600;cursor:pointer">اعلان شخصی</button>' +
+        '<button onclick="adBan(&#39;' + u.id + '&#39;,' + (u.banned ? 0 : 1) + ')" style="background:' + (u.banned ? '#e8f6ee;color:#1e8e4e' : '#fde8e8;color:#c0392b') + ';border:0;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:600;cursor:pointer">' + (u.banned ? 'رفع بن' : 'بن') + '</button>' +
         '</div>';
     }).join("");
   } catch (e) { box.textContent = "—"; }
