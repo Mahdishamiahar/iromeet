@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="fa">
+<head>
+<meta charset="utf-8" />
+<title>IroMeet</title>
+<style>
+  html, body { height: 100%; margin: 0; background: #0f1117; }
+  body {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    font-family: "Vazirmatn", "Segoe UI", Tahoma, sans-serif; color: #c9d1e9;
+    user-select: none; -webkit-user-select: none; cursor: default;
+  }
+  img { width: 112px; height: 112px; border-radius: 26px; }
+  h1 { font-size: 22px; margin: 18px 0 4px; font-weight: 600; color: #ffffff; }
+  p  { font-size: 13px; margin: 2px 0 22px; opacity: .75; }
+  .bar { width: 180px; height: 4px; border-radius: 2px; background: #232735; overflow: hidden; }
+  .bar i {
+    display: block; width: 45%; height: 100%; border-radius: 2px;
+    background: linear-gradient(90deg, #6a8dff, #a06dff);
+    animation: slide 1.1s ease-in-out infinite;
+  }
+  @keyframes slide { 0% { margin-left: -45%; } 100% { margin-left: 100%; } }
+</style>
+</head>
+<body>
+  <img src="icon.png" alt="" onerror="this.style.display='none'" />
+  <h1 id="title">آیرومیت</h1>
+  <p id="msg">در حال اتصال به سرور آیرون…</p>
+  <div class="bar"><i></i></div>
+<script>
+  const lang = decodeURIComponent(location.hash.slice(1)) || 'fa';
+  const strings = {
+    fa: { title: 'آیرومیت', msg: 'در حال اتصال به سرور آیرون…' },
+    en: { title: 'IroMeet', msg: 'Connecting to the Irovan server…' }
+  };
+  document.getElementById('title').textContent = strings[lang].title;
+  document.getElementById('msg').textContent = strings[lang].msg;
+  document.documentElement.lang = lang;
+  document.documentElement.dir = lang === 'fa' ? 'rtl' : 'ltr';
+</script>
+</body>
+</html>

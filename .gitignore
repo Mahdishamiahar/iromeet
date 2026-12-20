@@ -1,7 +1,7 @@
 .DS_Store
 *.apk
 *.dex
-build/
+/build/
 classes/
 gen/
 dexout/
@@ -12,3 +12,6 @@ google-sdk/
 myket-sdk/
 
 *.idsig
+
+desktop/node_modules/
+desktop/release/

@@ -1,0 +1,96 @@
+{
+  "name": "iromeet-desktop",
+  "productName": "IroMeet",
+  "version": "3.36.0",
+  "description": "IroMeet (Irovan Meet) desktop app — Persian/English bilingual video meetings on Windows, Linux and macOS",
+  "author": "Irovan <support@irovanai.cv>",
+  "homepage": "https://irovanai.cv",
+  "license": "MIT",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win --x64",
+    "dist:linux": "electron-builder --linux --x64",
+    "dist:all": "electron-builder --win --linux --x64"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.1.8",
+    "resedit": "^3.1.1"
+  },
+  "build": {
+    "appId": "ir.irovan.meet.desktop",
+    "productName": "IroMeet",
+    "copyright": "Copyright © 2026 Irovan",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "splash.html",
+      "icon.png",
+      "build/icon.png"
+    ],
+    "asar": true,
+    "afterPack": "./after-pack.js",
+    "win": {
+      "icon": "build/icon.ico",
+      "signAndEditExecutable": false,
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "IroMeet",
+      "artifactName": "IroMeet-Setup-${version}.exe",
+      "deleteAppDataOnUninstall": false
+    },
+    "portable": {
+      "artifactName": "IroMeet-Portable-${version}.exe",
+      "requestExecutionLevel": "user"
+    },
+    "linux": {
+      "icon": "build/icon.png",
+      "category": "Network",
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "IroMeet-${version}-x86_64.AppImage",
+      "desktop": {
+        "Name": "IroMeet",
+        "Name[fa]": "آیرومیت",
+        "Comment": "Irovan Meet desktop client",
+        "Comment[fa]": "نسخه دسکتاپ جلسه تصویری آیرون",
+        "StartupWMClass": "IroMeet"
+      }
+    },
+    "mac": {
+      "icon": "build/icon.png",
+      "category": "public.app-category.video",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": ["x64", "arm64"]
+        }
+      ],
+      "artifactName": "IroMeet-${version}-${arch}.dmg"
+    }
+  }
+}

@@ -78,3 +78,32 @@ bash scripts/build_apk.sh
 - اندروید: اعلان بومی با `BigPictureStyle` (عکس بزرگ)، ضربه = ورود به لینک؛ دیتوپ جلوگیری از تکرار در `localStorage`/`SharedPreferences`.
 - کد مرتبط: `worker/irovan-meet.js` (routes: `POST /api/admin/broadcast`، `GET /api/admin/broadcasts`، `GET /api/broadcasts`، `WS /ws-hub/`)، `app/java/ir/irovan/meet/LivePollReceiver.java`.
 - APKهای امضاشده این نسخه در `dist/` قرار دارند (کلیک بازار/مایکت — هر کدام با SDK فروشگاه خودش).
+
+## نسخه دسکتاپ (Windows / Linux / macOS)
+
+اپ دسکتاپ آیرومیت با Electron ساخته می‌شود و به همان سرور Worker متصل است. کد: پوشه `desktop/`.
+
+| فایل | سیستم‌عامل | توضیح |
+|---|---|---|
+| `IroMeet-Setup-x.y.z.exe` | ویندوز 10/11 (64bit) | نصب‌کننده با شورتکات دسکتاپ و منوی استارت |
+| `IroMeet-Portable-x.y.z.exe` | ویندوز | بدون نصب، اجرای مستقیم |
+| `IroMeet-x.y.z-x86_64.AppImage` | لینوکس | اجرای مستقیم (chmod +x و اجرا) |
+| `IroMeet-x.y.z-x64.dmg` / `arm64.dmg` | مک | ایمیج نصب |
+
+رابط کاربری پوسته دسکتاپ دوزبانه است (فارسی/انگلیسی، تشخیص خودکار از زبان سیستم؛ تغییر زبان از منوی برنامه → زبان رابط). دوربین، میکروفون و اعلان‌ها به‌صورت خودکار مجاز هستند.
+
+### ساخت دستی
+
+```bash
+cd desktop
+npm install
+npx electron-builder --win --x64      # ویندوز (Setup + Portable) — روی لینوکس فقط Portable بدون wine ساخته می‌شود
+npx electron-builder --linux AppImage --x64
+npx electron-builder --mac --x64 --arm64   # فقط روی مک
+```
+
+### ساخت خودکار
+
+با پوش کردن تگ `desktop-v*` (مثلاً `desktop-v3.36.0`) ورک‌فلو `.github/workflows/build-desktop.yml` خروجی هر سه سیستم‌عامل را می‌سازد و به همان Release در گیت‌هاب اضافه می‌کند.
+
+نکته: برای ساخت Setup ویندوز روی لینوکس به wine نیاز است؛ بدون wine فقط Portable ساخته می‌شود (فایل `desktop/after-pack.js` آیکون و اطلاعات نسخه را بدون wine با `resedit` داخل exe جاسازی می‌کند).
