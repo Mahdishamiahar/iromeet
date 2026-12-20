@@ -1,7 +1,7 @@
 /**
  * IroMeet Telegram Bot (@iromeetbot)
  * Persian bot for users + admin panel (stats / broadcast).
- * Runs on Cloudflare Workers with KV storage.
+ * Runs on Cloudflare Workers with D1 (SQLite) storage.
  *
  * Public commands:
  *   /start          welcome + menu
@@ -67,34 +67,26 @@ const HELP =
   '/new — جلسه جدید\n/site — وب‌سایت\n/app — دانلود اپ‌ها\n/help — همین راهنما';
 
 async function saveUser(env, from) {
-  const key = `user:${from.id}`;
-  const existing = await env.BOT_KV.get(key);
-  if (!existing) {
-    await env.BOT_KV.put(key, JSON.stringify({
-      id: from.id,
-      name: from.first_name || '',
-      username: from.username || '',
-      joined: new Date().toISOString().slice(0, 10),
-    }));
-  }
+  await env.BOT_DB.prepare(
+    'INSERT OR IGNORE INTO users (id, name, username, joined) VALUES (?, ?, ?, ?)'
+  ).bind(from.id, from.first_name || '', from.username || '',
+    new Date().toISOString().slice(0, 10)).run();
 }
 
 async function isAdmin(env, id) {
-  return (await env.BOT_KV.get(`admin:${id}`)) !== null;
+  const row = await env.BOT_DB.prepare('SELECT 1 AS ok FROM admins WHERE id = ?').bind(id).first();
+  return row !== null;
 }
 
 async function makeAdmin(env, id) {
-  await env.BOT_KV.put(`admin:${id}`, '1');
+  await env.BOT_DB.prepare('INSERT OR IGNORE INTO admins (id) VALUES (?)').bind(id).run();
 }
 
 async function broadcast(env, text) {
-  const all = await env.BOT_KV.list({ prefix: 'user:' });
+  const { results } = await env.BOT_DB.prepare('SELECT id FROM users').all();
   let sent = 0, failed = 0;
-  for (const key of all.keys) {
-    const raw = await env.BOT_KV.get(key.name);
-    if (!raw) continue;
-    const u = JSON.parse(raw);
-    const r = await sendMessage(env, u.id, text);
+  for (const row of results) {
+    const r = await sendMessage(env, row.id, text);
     if (r.ok) sent++; else failed++;
     await new Promise((res) => setTimeout(res, 60)); // ~15 msg/s, safely under the 30/s limit
   }
@@ -139,8 +131,8 @@ async function handleUpdate(env, update) {
   // Admin-only commands
   if (text.startsWith('/stats')) {
     if (!(await isAdmin(env, from.id))) { await sendMessage(env, chatId, '⛔ این دستور فقط برای مدیران است.'); return; }
-    const all = await env.BOT_KV.list({ prefix: 'user:' });
-    await sendMessage(env, chatId, `📊 <b>آمار ربات</b>\n\nتعداد کاربران ثبت‌شده: <b>${all.keys.length}</b>`);
+    const cnt = await env.BOT_DB.prepare('SELECT COUNT(*) AS n FROM users').first();
+    await sendMessage(env, chatId, `📊 <b>آمار ربات</b>\n\nتعداد کاربران ثبت‌شده: <b>${cnt.n}</b>`);
     return;
   }
   if (text.startsWith('/broadcast') || text.startsWith('/پیام')) {

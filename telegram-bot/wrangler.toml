@@ -2,6 +2,6 @@ name = "iromeet-bot"
 main = "src/index.js"
 compatibility_date = "2025-01-01"
 
-[[kv_namespaces]]
-binding = "BOT_KV"
-id = "308a2f7a3e9a4fcc9920550c2736e3e5"
+[[d1_databases]]
+binding = "BOT_DB"
+database_id = "44cdd308-fc0d-4ac5-99cc-9deceb7bd1bf"
