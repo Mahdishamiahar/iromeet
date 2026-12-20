@@ -296,6 +296,9 @@ async function handleAuth(request, env, path) {
       }
     }
 
+    // v3.36: automatic personal welcome notification to the fresh account
+    await sendWelcome(env, userId, name);
+
     const token = genToken();
     const session = { userId, expires: Date.now() + 7 * 24 * 60 * 60 * 1000 };
     // Store session in D1 too
@@ -381,6 +384,8 @@ async function handleAuth(request, env, path) {
         await env.MEET_KV.put("email:" + email, userId);
       } catch (e2) { return json({ ok: false, error: "خطا در ساخت حساب؛ بعداً امتحان کنید" }, 500); }
     }
+    // v3.36: automatic personal welcome notification to the fresh account
+    await sendWelcome(env, userId, name);
     const otoken = genToken();
     const osession = { userId, expires: Date.now() + 7 * 24 * 60 * 60 * 1000 };
     try {
@@ -521,6 +526,8 @@ async function handleAuth(request, env, path) {
       }
       user = { id: uid, email, name, avatar: "", role: "user", banned: false };
     }
+    // v3.36: welcome notification only when the OTP login created the account
+    if (created) await sendWelcome(env, user.id, user.name);
     if (user.banned) return json({ ok: false, error: "حساب شما مسدود شده است" }, 403);
     const otoken = genToken();
     const osession = { userId: user.id, expires: Date.now() + 7 * 24 * 60 * 60 * 1000 };
@@ -632,6 +639,8 @@ async function handleAuth(request, env, path) {
         try { await env.MEET_KV.put("user:" + guser.id, JSON.stringify(guser)); await env.MEET_KV.put("email:" + guser.email, guser.id); }
         catch (e2) { return gback("خطا در ساخت حساب"); }
       }
+      // v3.36: automatic welcome notification to the fresh account
+      await sendWelcome(env, guser.id, guser.name);
     }
     const gtoken = genToken();
     const gsession = { userId: guser.id, expires: Date.now() + 7 * 24 * 60 * 60 * 1000 };
@@ -733,6 +742,8 @@ async function handleAuth(request, env, path) {
         try { await env.MEET_KV.put("user:" + gnuser.id, JSON.stringify(gnuser)); await env.MEET_KV.put("email:" + gnuser.email, gnuser.id); }
         catch (e2) { return json({ ok: false, error: "خطا در ساخت حساب" }, 500); }
       }
+      // v3.36: automatic welcome notification to the fresh account
+      await sendWelcome(env, gnuser.id, gnuser.name);
     }
     const gntoken = genToken();
     const gnsession = { userId: gnuser.id, expires: Date.now() + 7 * 24 * 60 * 60 * 1000 };
@@ -1192,28 +1203,10 @@ async function handleAdmin(request, env, path, user) {
     let target = null;
     try { target = await env.MEET_DB.prepare("SELECT id, name, banned FROM users WHERE id = ?").bind(userId).first(); } catch (e) {}
     if (!target) return json({ ok: false, error: "کاربر پیدا نشد" }, 404);
-    await ensureBroadcast(env);
-    const now = Date.now();
-    let id = 0;
-    try {
-      const r = await env.MEET_DB.prepare(
-        "INSERT INTO broadcasts (title, body, image, url, targets, created_at, send_at, sent, target_user) VALUES (?,?,?,?,?,?,?,?,?)")
-        .bind(title, body, image, link, "all", now, 0, 1, userId).run();
-      id = r.meta.last_row_id;
-    } catch (e) {
-      return json({ ok: false, error: "خطای دیتابیس: " + String(e?.message || e) }, 500);
-    }
-    const payload = { type: "ad", id, title, body, image, url: link, targets: "all", ts: now };
-    let delivered = 0, pushed = 0;
-    try {
-      const hub = env.HUB.get(env.HUB.idFromName("hub"));
-      const hr = await hub.fetch("https://hub/push", { method: "POST",
-        body: JSON.stringify({ userIds: [userId], payload }) });
-      const hd = await hr.json();
-      delivered = (hd.delivered || []).length;
-    } catch (e) {}
-    try { pushed = await webPushToUser(env, userId, payload); } catch (e) {}
-    return json({ ok: true, id, delivered, pushed, name: target.name });
+    // v3.36: shared sender (row + hub push + Web Push + reach counter)
+    const pr = await pushPersonal(env, userId, title, body, link, image);
+    if (!pr.id) return json({ ok: false, error: "خطای دیتابیس" }, 500);
+    return json({ ok: true, id: pr.id, delivered: pr.delivered, pushed: pr.pushed, name: target.name });
   }
 
   // v3.35: LIVE dashboard — open hub sockets (right now) + 7-day trends
@@ -1317,7 +1310,7 @@ async function handleAdmin(request, env, path, user) {
     await ensureBroadcast(env);
     try {
       const r = await env.MEET_DB.prepare(
-        "SELECT id, title, body, image, url, targets, created_at, send_at, sent, target_user FROM broadcasts ORDER BY id DESC LIMIT 50").all();
+        "SELECT id, title, body, image, url, targets, created_at, send_at, sent, target_user, reach FROM broadcasts ORDER BY id DESC LIMIT 50").all();
       // resolve personal notification targets to display names
       const names = {};
       const tids = [...new Set((r.results || []).map(x => x.target_user).filter(Boolean))];
@@ -1358,6 +1351,78 @@ async function ensureBroadcast(env) {
   // v3.35: personal (single-user) notifications are stored here so the panel
   // history shows them too; public reads exclude rows with a target_user.
   try { await env.MEET_DB.prepare("ALTER TABLE broadcasts ADD COLUMN target_user TEXT DEFAULT ''").run(); } catch (e) {}
+  // v3.36: instant-reach counter — how many devices got the notification the
+  // moment it was sent (open hub sockets + successful Web Pushes).
+  try { await env.MEET_DB.prepare("ALTER TABLE broadcasts ADD COLUMN reach INTEGER DEFAULT 0").run(); } catch (e) {}
+}
+
+// ==================== v3.36: shared personal-notification sender ============
+// Stores the row (target_user set, so it never appears in the public feed)
+// then pushes it to that one user over the hub socket + Web Push. Used by the
+// panel "notify-user" button, the automatic welcome message and the weekly
+// admin report.
+async function pushPersonal(env, userId, title, body, url, image) {
+  await ensureBroadcast(env);
+  const now = Date.now();
+  let id = 0;
+  try {
+    const r = await env.MEET_DB.prepare(
+      "INSERT INTO broadcasts (title, body, image, url, targets, created_at, send_at, sent, target_user) VALUES (?,?,?,?,?,?,?,?,?)")
+      .bind(title, body || "", image || "", url || "", "all", now, 0, 1, userId).run();
+    id = r.meta.last_row_id;
+  } catch (e) { return { id: 0, delivered: 0, pushed: 0 }; }
+  const payload = { type: "ad", id, title, body: body || "", image: image || "", url: url || "", targets: "all", ts: now };
+  let delivered = 0, pushed = 0;
+  try {
+    const hub = env.HUB.get(env.HUB.idFromName("hub"));
+    const hr = await hub.fetch("https://hub/push", { method: "POST",
+      body: JSON.stringify({ userIds: [userId], payload }) });
+    const hd = await hr.json();
+    delivered = (hd.delivered || []).length;
+  } catch (e) {}
+  try { pushed = await webPushToUser(env, userId, payload); } catch (e) {}
+  try { await env.MEET_DB.prepare("UPDATE broadcasts SET reach = ? WHERE id = ?").bind(delivered + pushed, id).run(); } catch (e) {}
+  return { id, delivered, pushed };
+}
+
+// v3.36: automatic welcome message to every newly created account — personal
+// notification only for that user, sent the moment the account exists.
+async function sendWelcome(env, userId, name) {
+  try {
+    await pushPersonal(env, userId,
+      "خوش آمدید، " + (name || "دوست من") + "!",
+      "حساب شما در iromeet ساخته شد. اولین جلسه‌تان را بسازید و لینکش را برای دوستان بفرستید — یا با شناسه جلسه به یک جلسه بپیوندید.",
+      "/");
+  } catch (e) {}
+}
+
+// ==================== v3.36: weekly auto-report to the admins ===============
+// Every Friday after 12:00 Tehran time the every-minute cron sends each admin
+// a personal notification summarising the last 7 days. Once per week (the
+// marker is stored in KV, so a worker restart cannot duplicate it).
+async function weeklyAdminReport(env) {
+  if (!env.MEET_KV) return;
+  const TOTZ = 12600000; // Tehran UTC+03:30
+  const t = new Date(Date.now() + TOTZ);
+  if (t.getUTCDay() !== 5 || t.getUTCHours() < 12) return; // 5 = Friday
+  const weekIdx = Math.floor((Date.now() + TOTZ) / (7 * 86400000));
+  let last = 0;
+  try { last = parseInt((await env.MEET_KV.get("report:lastWeek")) || "0", 10) || 0; } catch (e) {}
+  if (last === weekIdx) return;
+  const since = Date.now() - 7 * 86400000;
+  let users = 0, rooms = 0, joins = 0, total = 0;
+  try { users = ((await env.MEET_DB.prepare("SELECT COUNT(*) c FROM users WHERE created_at > ?").bind(since).first()) || {}).c || 0; } catch (e) {}
+  try { rooms = ((await env.MEET_DB.prepare("SELECT COUNT(*) c FROM rooms WHERE created_at > ?").bind(since).first()) || {}).c || 0; } catch (e) {}
+  try { joins = ((await env.MEET_DB.prepare("SELECT COUNT(*) c FROM room_participants WHERE joined_at > ?").bind(since).first()) || {}).c || 0; } catch (e) {}
+  try { total = ((await env.MEET_DB.prepare("SELECT COUNT(*) c FROM users").first()) || {}).c || 0; } catch (e) {}
+  const body = "\u06f7 \u0631\u0648\u0632 \u06af\u0630\u0634\u062a\u0647: " + users + " \u06a9\u0627\u0631\u0628\u0631 \u062c\u062f\u06cc\u062f\u060c " + rooms + " \u062c\u0644\u0633\u0647 \u062c\u062f\u06cc\u062f\u060c " + joins + " \u0648\u0631\u0648\u062f \u0628\u0647 \u062c\u0644\u0633\u0647 \u2014 \u0645\u062c\u0645\u0648\u0639 \u06a9\u0627\u0631\u0628\u0631\u0627\u0646: " + total;
+  try {
+    const admins = await env.MEET_DB.prepare("SELECT id FROM users WHERE role = 'admin' AND banned = 0").all();
+    for (const a of (admins.results || [])) {
+      try { await pushPersonal(env, a.id, "\u06af\u0632\u0627\u0631\u0634 \u0647\u0641\u062a\u06af\u06cc iromeet", body, "/"); } catch (e) {}
+    }
+  } catch (e) {}
+  try { await env.MEET_KV.put("report:lastWeek", String(weekIdx)); } catch (e) {}
 }
 
 // v3.35: Web Push to ONE user only (personal notification)
@@ -1396,6 +1461,9 @@ async function fanoutBroadcast(env, payload, targets) {
   // Web Push: REAL system notifications for browsers, even with the site
   // closed. Skipped for android-only ads (the app has native notifications).
   try { pushed = await webPushFanout(env, payload, targets); } catch (e) {}
+  // v3.36: remember the instant reach of this broadcast (shared by instant and
+  // scheduled sends — both go through here with payload.id set)
+  try { if (payload.id) await env.MEET_DB.prepare("UPDATE broadcasts SET reach = ? WHERE id = ?").bind(delivered + pushed, payload.id).run(); } catch (e) {}
   return { delivered, pushed };
 }
 
@@ -1620,6 +1688,11 @@ async function handleBroadcast(request, env, path, user) {
   if (path !== "/api/broadcasts") return null;
   const u = new URL(request.url);
   const token = getSession(request) || u.searchParams.get("t") || "";
+  // v3.36: personal notifications (welcome message, admin notify, weekly
+  // report) are served to their OWNER alongside the public feed — a device
+  // that was offline at send time still gets them on its next poll.
+  let me = "";
+  try { const mu = await getUser(env, token); if (mu && mu.id) me = mu.id; } catch (e) {}
   // v3.32: public read — users WITHOUT an account get ads on load / poll too
   // (broadcast content is public by design; the 401 gate kept guests deaf).
   await ensureBroadcast(env);
@@ -1633,17 +1706,17 @@ async function handleBroadcast(request, env, path, user) {
     const lr = await env.MEET_DB.prepare("SELECT MAX(id) AS latest FROM broadcasts WHERE sent = 1 AND (target_user IS NULL OR target_user = '')").first();
     const latest = (lr && lr.latest) || 0;
     // after=0 (a device we know nothing about): only ads from the LAST
-    // 10 MINUTES are eligible — never the whole history. Personal (single
-    // user) notifications are never served here.
+    // 10 MINUTES are eligible — never the whole history. Personal rows are
+    // included only when they belong to the caller.
     if (after === 0) {
       const rr = await env.MEET_DB.prepare(
-        "SELECT id, title, body, image, url, targets, created_at FROM broadcasts WHERE sent = 1 AND created_at > ? AND (target_user IS NULL OR target_user = '') ORDER BY id DESC LIMIT 10")
-        .bind(now - 10 * 60 * 1000).all();
+        "SELECT id, title, body, image, url, targets, created_at FROM broadcasts WHERE sent = 1 AND created_at > ? AND (target_user IS NULL OR target_user = '' OR target_user = ?) ORDER BY id DESC LIMIT 10")
+        .bind(now - 10 * 60 * 1000, me).all();
       return json({ ok: true, items: rr.results || [], latest });
     }
     const r = await env.MEET_DB.prepare(
-      "SELECT id, title, body, image, url, targets, created_at FROM broadcasts WHERE sent = 1 AND id > ? AND (target_user IS NULL OR target_user = '') ORDER BY id DESC LIMIT 10")
-      .bind(after).all();
+      "SELECT id, title, body, image, url, targets, created_at FROM broadcasts WHERE sent = 1 AND id > ? AND (target_user IS NULL OR target_user = '' OR target_user = ?) ORDER BY id DESC LIMIT 10")
+      .bind(after, me).all();
     return json({ ok: true, items: r.results || [], latest });
   } catch (e) {
     return json({ ok: true, items: [] });
@@ -2322,8 +2395,10 @@ export class UserHub {
 
 export default {
   // v3.33: cron trigger (every minute) dispatches scheduled broadcasts.
+  // v3.36: the same cron also sends the weekly report to the admins.
   async scheduled(event, env, ctx) {
     ctx.waitUntil(dispatchScheduledBroadcasts(env));
+    ctx.waitUntil(weeklyAdminReport(env));
   },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -7359,11 +7434,16 @@ async function adLoadHistory() {
         sched = '<span style="background:#fff4d6;color:#8a6d1a;border-radius:6px;padding:2px 8px;font-size:11px;white-space:nowrap">زمان‌بندی‌شده — ' +
           sd.toLocaleDateString("fa-IR") + " " + sd.toLocaleTimeString("fa-IR", { hour: "2-digit", minute: "2-digit" }) + '</span> ';
       }
+      // v3.36: instant reach — how many devices got it the moment it was sent
+      var reach = "";
+      if (m.sent === 1 && (m.reach || 0) > 0) {
+        reach = '<span style="background:#efe8fd;color:#6d3ab5;border-radius:6px;padding:2px 8px;font-size:11px;white-space:nowrap">تحویل آنی: ' + m.reach + ' دستگاه</span> ';
+      }
       return '<div style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid #eef2f6">' +
         (m.image ? '<img src="' + esc(m.image) + '" style="width:46px;height:34px;object-fit:cover;border-radius:6px">' : '') +
         '<div style="flex:1;min-width:0"><div style="font-weight:600">' + esc(m.title) + '</div>' +
         '<div style="color:#6b7b8c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(m.body || "") + '</div></div>' +
-        sched +
+        sched + reach +
         '<div style="color:#6b7b8c;font-size:12px;white-space:nowrap">' + tg + ' — ' + dt + '</div>' +
         '<button onclick="adDelete(' + m.id + ')" title="حذف" style="background:#fde8e8;color:#c0392b;border:0;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap">حذف</button></div>';
     }).join("");
