@@ -1,0 +1,22 @@
+name = "irovan-meet"
+main = "irovan-meet.js"
+compatibility_date = "2026-12-17"
+
+# Keep bindings in code so wrangler deploys never wipe them again.
+[[d1_databases]]
+binding = "MEET_DB"
+database_name = "irovan_meet"
+database_id = "bc07d6ee-f8d8-4959-bca7-d6941983e107"
+
+[[kv_namespaces]]
+binding = "MEET_KV"
+id = "726cf41183fc4aa286e55d409c07ad42"
+
+[durable_objects]
+bindings = [
+  { name = "MEET_ROOM", class_name = "RoomDO" },
+  { name = "HUB", class_name = "UserHub" }
+]
+
+[ai]
+binding = "AI"
