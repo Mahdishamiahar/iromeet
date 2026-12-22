@@ -59,7 +59,9 @@ public class CallContacts {
     }
 
     // shared create-or-update: refreshes name + number + photo on one raw contact
-    private static void upsertContact(Context c, long rawId, String name, String number, byte[] photo) {
+    // (applyBatch throws checked RemoteException/OperationApplicationException;
+    // callers wrap the call in try/catch)
+    private static void upsertContact(Context c, long rawId, String name, String number, byte[] photo) throws Exception {
         ArrayList<ContentProviderOperation> ops = new ArrayList<ContentProviderOperation>();
         if (rawId <= 0) {
             // fresh local contact (no account = saved on the device)
