@@ -1920,6 +1920,14 @@ export class RoomDO {
       const name = urlParams.get("name") || "مهمان";
       const userId = urlParams.get("user_id") || "";
       const isHost = urlParams.get("is_host") === "true";
+      // Real capacity of this room (voice call rooms are created with 2)
+      const roomCap = Math.max(2, parseInt(urlParams.get("cap")) || 10);
+      // A reconnecting user whose old seat is still held (grace period) must
+      // never be counted against the capacity check below.
+      let priorSeat = null;
+      for (const st of this.sessions.values()) {
+        if (st.disconnected && ((userId && st.userId === userId) || (!userId && !st.userId && st.name === name))) { priorSeat = st; break; }
+      }
 
       ws.accept();
       let sessionId = genToken().substring(0, 12);
@@ -1965,7 +1973,7 @@ export class RoomDO {
         }
       });
 
-      if (!isHost && this.sessions.size >= 10) {
+      if (!isHost && !priorSeat && this.sessions.size >= roomCap) {
         try { ws.send(JSON.stringify({ type: "room-full" })); } catch(e) {}
         setTimeout(() => { try { ws.close(1000, "full"); } catch(e) {} }, 300);
         return new Response(null, { status: 101, webSocket: pair[0] });
@@ -2483,6 +2491,8 @@ export default {
         trusted.searchParams.set("name", safeName);
         trusted.searchParams.set("user_id", user ? user.id : "");
         trusted.searchParams.set("is_host", isHost ? "true" : "false");
+        // Real room capacity goes to the DO so small rooms (voice call = 2) are enforced there too
+        trusted.searchParams.set("cap", String(room.capacity || 10));
         const doId = env.MEET_ROOM.idFromName(roomId);
         const hint = pickLocationHint(request);
         const doStub = hint ? env.MEET_ROOM.get(doId, { locationHint: hint }) : env.MEET_ROOM.get(doId);
@@ -3428,6 +3438,16 @@ function toast(msg) {
 
 function esc(s) { return String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
 
+// Android device (app WebView or Android browser). Voice calls are WEB-ONLY:
+// on Android every version shows the option as disabled and can never start one.
+function isAndroidDevice() {
+  try {
+    if (window.AndroidIromeet) return true;
+    if (/Android/i.test(navigator.userAgent || "")) return true;
+  } catch(e) {}
+  return false;
+}
+
 // SVG icons
 const SVG = {
   video: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>',
@@ -3562,6 +3582,10 @@ function navigate(page, params = {}) {
     toast(i18n.lang === "fa" ? "برای دیدن جلسه‌هایتان وارد حساب شوید" : "Sign in to see your meetings");
     page = "login";
   }
+  if (page === "vcall" && isAndroidDevice()) {
+    toast(i18n.lang === "fa" ? "تماس صوتی فقط در نسخه وب فعال است؛ در اندروید غیرفعال است" : "Voice call is web-only and disabled on Android");
+    page = "home";
+  }
   if (typeof closePresentStage === "function") closePresentStage();
   if (page !== "meeting" && currentPage === "meeting") { try { stopRejoinBump(); } catch(e) {} }
   currentPage = page;
@@ -3586,6 +3610,7 @@ function render(params = {}) {
     case "create": app.innerHTML = renderCreate(); break;
     case "lobby": app.innerHTML = renderLobby(params); initLobby(params); break;
     case "meeting": app.innerHTML = renderMeeting(params); initMeeting(params); break;
+    case "vcall": app.innerHTML = renderVcall(params); initVcall(params); break;
     case "profile": app.innerHTML = renderProfile(); if (!currentUser) checkGoogle(); break;
     case "meetings": app.innerHTML = renderMeetings(); initMeetings(); break;
     case "history": app.innerHTML = renderHistory(); initHistory(); break;
@@ -3643,7 +3668,7 @@ function renderHome() {
   // top row: New + join by code
   p += '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:12px;margin:14px 0 22px">';
   p += '<div style="flex:1;min-width:260px;max-width:560px;display:flex;align-items:center;gap:8px;height:52px;border-radius:999px;background:#d9d9d9;color:#111111;box-shadow:0 2px 6px rgba(0,0,0,.10);padding:0 8px 0 18px">';
-  p += '<button style="' + newBtnStyle.replace('height:52px','height:40px') + '" onclick="navigate(&#39;create&#39;)">' + vidPlus + '<span>' + (fa ? 'جدید' : 'New') + '</span></button>';
+  p += '<button style="' + newBtnStyle.replace('height:52px','height:40px') + '" onclick="chooseMeetingType()">' + vidPlus + '<span>' + (fa ? 'جدید' : 'New') + '</span></button>';
   p += '<span style="color:#333333;display:flex">' + kbd + '</span>';
   p += '<style>#joinCode::placeholder{color:#333333;opacity:1;font-weight:800}#joinCode::-webkit-input-placeholder{color:#333333;opacity:1;font-weight:800}#joinCode::-moz-placeholder{color:#333333;opacity:1;font-weight:800}</style>';
   p += '<input type="text" id="joinCode" placeholder="' + (fa ? 'کد یا پیوند' : 'Code or link') + '" style="flex:1;min-width:0;border:0;outline:0;background:transparent;font-size:16px;font-weight:800;color:#111111;font-family:inherit;direction:ltr;text-align:' + (fa ? 'right' : 'left') + '" onkeydown="if(event.key===&#39;Enter&#39;)joinByCode()" oninput="document.getElementById(&#39;joinGo&#39;).style.color=this.value.trim()?&#39;#1557b0&#39;:&#39;#333333&#39;">';
@@ -3664,7 +3689,7 @@ function renderHome() {
   };
   p += '<div class="float-nav" style="border-radius:999px;padding:8px 10px;gap:6px;background:#e7e9ee;box-shadow:0 6px 20px rgba(0,0,0,.12)">';
   p += navT(fa ? 'جلسه‌های من' : 'My meetings', ICON_JOIN, 'meetings', "navigate(&#39;meetings&#39;)");
-  p += navT(fa ? 'ایجاد جلسه' : 'Create', ICON_CREATE, 'create', "navigate(&#39;create&#39;)");
+  p += navT(fa ? 'ایجاد جلسه' : 'Create', ICON_CREATE, 'create', "chooseMeetingType()");
   p += navT(fa ? 'حساب من' : 'My account', ICON_ACCOUNT, 'profile', "navigate(&#39;profile&#39;)");
   p += '</div></div>';
   return h + p;
@@ -8018,10 +8043,350 @@ function stopDmPoll() {
   dmPoll = null;
 }
 
+// ==================== Meeting type chooser + Voice Call (WEB ONLY, max 2) ====================
+// The "Create" button opens this chooser first: a full meeting or a 1:1 voice
+// call. Voice calls work ONLY on the web; on Android (any version) the option
+// is disabled and can never be started or joined.
+function chooseMeetingType() {
+  const android = isAndroidDevice();
+  const fa = i18n.lang === "fa";
+  const old = document.getElementById("mtChoice");
+  if (old) old.remove();
+  const scrim = document.createElement("div");
+  scrim.id = "mtChoice";
+  scrim.style.cssText = "position:fixed;inset:0;z-index:130;background:rgba(0,0,0,.5);display:flex;align-items:flex-end;justify-content:center";
+  const sheet = document.createElement("div");
+  sheet.style.cssText = "width:min(100%,460px);background:#ffffff;border-radius:26px 26px 0 0;padding:22px 20px calc(20px + env(safe-area-inset-bottom,0px));box-shadow:0 -10px 40px rgba(0,0,0,.25);font-family:inherit;animation:vcUp .18s ease";
+  sheet.dir = fa ? "rtl" : "ltr";
+  const title = document.createElement("div");
+  title.textContent = fa ? "جلسه می‌خواهید یا تماس صوتی؟" : "Meeting or voice call?";
+  title.style.cssText = "font-size:18px;font-weight:800;color:#1f2d3d;text-align:center;margin-bottom:16px";
+  const row = document.createElement("div");
+  row.style.cssText = "display:flex;gap:10px";
+  const mkOpt = function(iconHtml, label, sub, bg, color, fn, disabled) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.style.cssText = "flex:1;border:0;border-radius:20px;padding:16px 10px;cursor:" + (disabled ? "not-allowed" : "pointer") + ";font-family:inherit;background:" + bg + ";color:" + color + ";opacity:" + (disabled ? ".55" : "1") + ";display:flex;flex-direction:column;align-items:center;gap:8px";
+    b.innerHTML = iconHtml + '<span style="font-size:15px;font-weight:700">' + label + '</span>' + (sub ? '<span style="font-size:11px;opacity:.85;font-weight:600">' + sub + '</span>' : '');
+    b.onclick = function() {
+      scrim.remove();
+      if (disabled) toast(fa ? "تماس صوتی فقط در نسخه وب فعال است؛ در اندروید غیرفعال است" : "Voice call is web-only and disabled on Android");
+      else fn();
+    };
+    return b;
+  };
+  const iconMeet = '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="M16 10l6-3v10l-6-3"/></svg>';
+  const iconPhone = '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>';
+  row.appendChild(mkOpt(iconMeet, fa ? "جلسه" : "Meeting", fa ? "با تصویر و امکانات کامل" : "Video + full features", "#e8f1fd", "#1557b0", function() { navigate("create"); }, false));
+  row.appendChild(mkOpt(iconPhone, fa ? "تماس صوتی" : "Voice call", android ? (fa ? "غیرفعال در اندروید" : "Disabled on Android") : (fa ? "فقط وب • حداکثر ۲ نفر" : "Web only • max 2 people"), android ? "#f1f3f4" : "#e9f7ef", android ? "#9aa0a6" : "#1e8e3e", startVoiceCall, android));
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.textContent = fa ? "انصراف" : "Cancel";
+  cancel.style.cssText = "margin-top:12px;width:100%;border:0;border-radius:999px;padding:12px;background:#f1f3f4;color:#5f6368;font-weight:700;font-size:14px;font-family:inherit;cursor:pointer";
+  cancel.onclick = function() { scrim.remove(); };
+  sheet.appendChild(title); sheet.appendChild(row); sheet.appendChild(cancel);
+  scrim.appendChild(sheet);
+  scrim.addEventListener("click", function(e) { if (e.target === scrim) scrim.remove(); });
+  document.body.appendChild(scrim);
+}
+
+async function startVoiceCall() {
+  if (isAndroidDevice()) { toast(i18n.lang === "fa" ? "تماس صوتی فقط در نسخه وب فعال است؛ در اندروید غیرفعال است" : "Voice call is web-only and disabled on Android"); return; }
+  if (!currentUser) { pendingPage = "create"; toast(i18n.lang === "fa" ? "برای ایجاد تماس صوتی ابتدا وارد حساب شوید" : "Sign in to start a voice call"); navigate("login"); return; }
+  toast(i18n.lang === "fa" ? "در حال ایجاد تماس صوتی..." : "Creating voice call...");
+  const r = await API.req("/api/rooms/create", "POST", { title: i18n.lang === "fa" ? "تماس صوتی" : "Voice call", host_name: currentUser.name, password: "", capacity: 2, allow_guests: false });
+  if (!r.ok) { toast(r.error || (i18n.lang === "fa" ? "خطا در ایجاد تماس صوتی" : "Voice call failed")); return; }
+  const link = location.origin + "/?vcall=" + r.room.id;
+  try { await navigator.clipboard.writeText(link); } catch(e) {}
+  toast(i18n.lang === "fa" ? "تماس صوتی ساخته شد؛ لینک دعوت کپی شد (حداکثر ۲ نفر)" : "Voice call created; invite link copied (max 2 people)");
+  navigate("vcall", { roomId: r.room.id, isHost: true });
+}
+
+// ---- Voice call page (looks exactly like the native call screen) ----
+let vcState = null;
+
+function renderVcall(params) {
+  const cloudSvg = '<svg viewBox="0 0 200 130" width="190" height="124" style="filter:drop-shadow(0 10px 24px rgba(0,0,0,.22))">' +
+    '<g fill="#ffffff"><ellipse cx="58" cy="86" rx="40" ry="31"/><ellipse cx="100" cy="60" rx="44" ry="40"/><ellipse cx="142" cy="86" rx="42" ry="33"/><rect x="52" y="84" width="96" height="32" rx="16"/></g>' +
+    '<ellipse cx="88" cy="58" rx="7.5" ry="11" fill="#1c1c1c"/><ellipse cx="118" cy="58" rx="7.5" ry="11" fill="#1c1c1c"/></svg>';
+  const speakerIc = '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z" fill="currentColor" stroke="none"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
+  const endIc = '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91"/><line x1="22" y1="2" x2="2" y2="22"/></svg>';
+  const muteIc = SVG.micOff;
+  return '<style>@keyframes vcUp{from{transform:translateY(40px);opacity:0}to{transform:translateY(0);opacity:1}}' +
+    '#vcRoot{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;align-items:center;background:radial-gradient(130% 100% at 50% 22%, #67a3de 0%, #4080c5 55%, #2a5e9c 100%);font-family:inherit}' +
+    '.vc-circle{width:76px;height:76px;min-width:76px;border-radius:50%;border:0;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}' +
+    '.vc-label{margin-top:8px;color:#ffffff;font-size:13.5px;font-weight:600;font-family:inherit;text-shadow:0 1px 4px rgba(0,0,0,.25)}</style>' +
+    '<div id="vcRoot" dir="ltr">' +
+    '<div style="margin-top:14vh;display:flex;flex-direction:column;align-items:center">' +
+    cloudSvg +
+    '<div id="vcName" style="margin-top:14px;color:#ffffff;font-size:24px;font-weight:700;text-shadow:0 1px 6px rgba(0,0,0,.25)">' + esc(params.peerName || "") + '</div>' +
+    '<div id="vcTimer" style="margin-top:6px;color:#ffffff;font-size:17px;font-weight:600;opacity:.95;letter-spacing:2px;direction:ltr">00:00</div>' +
+    '<div id="vcStatus" style="margin-top:4px;color:rgba(255,255,255,.85);font-size:13px">' + (i18n.lang === "fa" ? "در حال برقراری تماس..." : "Connecting...") + '</div>' +
+    '</div>' +
+    '<div style="flex:1"></div>' +
+    '<div style="display:flex;justify-content:center;align-items:flex-start;gap:44px;margin-bottom:calc(30px + env(safe-area-inset-bottom,0px))">' +
+    '<div style="display:flex;flex-direction:column;align-items:center"><button type="button" class="vc-circle" id="vcSpeakerBtn" onclick="vcToggleSpeaker()" style="background:#ffffff;color:#1f2d3d">' + speakerIc + '</button><span class="vc-label">Speaker</span></div>' +
+    '<div style="display:flex;flex-direction:column;align-items:center"><button type="button" class="vc-circle" id="vcEndBtn" onclick="vcEnd(true)" style="background:#e53935;color:#ffffff">' + endIc + '</button><span class="vc-label">End</span></div>' +
+    '<div style="display:flex;flex-direction:column;align-items:center"><button type="button" class="vc-circle" id="vcMuteBtn" onclick="vcToggleMute()" style="background:rgba(255,255,255,.28);color:#ffffff">' + muteIc + '</button><span class="vc-label">Mute</span></div>' +
+    '</div>' +
+    '<audio id="vcAudio" autoplay playsinline style="display:none"></audio>' +
+    '</div>';
+}
+
+function setVcStatus(txt) { const el = document.getElementById("vcStatus"); if (el) el.textContent = txt; }
+function setVcName(txt) { const el = document.getElementById("vcName"); if (el && txt) el.textContent = txt; }
+
+async function initVcall(params) {
+  if (isAndroidDevice()) {
+    toast(i18n.lang === "fa" ? "تماس صوتی فقط در نسخه وب فعال است؛ در اندروید غیرفعال است" : "Voice call is web-only and disabled on Android");
+    setTimeout(function() { navigate("home"); }, 50);
+    return;
+  }
+  if (vcState) vcallCleanup();
+  vcState = { roomId: params.roomId, isHost: params.isHost === true, ws: null, peers: new Map(), localStream: null, micOn: true, speakerOn: true, startedAt: 0, timer: null, ended: false, retry: 0, params: params };
+  setVcName(params.peerName || "");
+  // mic only - no video on a voice call
+  try {
+    vcState.localStream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints(), video: false });
+  } catch(e) {
+    setVcStatus(i18n.lang === "fa" ? "دسترسی به میکروفن داده نشد" : "Microphone permission denied");
+  }
+  openVcSocket();
+  window.addEventListener("pagehide", vcPagehide);
+}
+
+function vcSend(obj) { if (vcState && vcState.ws && vcState.ws.readyState === 1) vcState.ws.send(JSON.stringify(obj)); }
+
+function openVcSocket() {
+  if (!vcState) return;
+  const p = vcState.params || {};
+  const wsUrl = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws/" + vcState.roomId +
+    "?name=" + encodeURIComponent((currentUser && currentUser.name) || "مهمان") +
+    "&user_id=" + encodeURIComponent((currentUser && currentUser.id) || "") +
+    "&is_host=" + vcState.isHost + "&token=" + encodeURIComponent(API.token || "");
+  const ws = new WebSocket(wsUrl);
+  vcState.ws = ws;
+  ws.onopen = function() { vcState.retry = 0; };
+  ws.onmessage = function(ev) { try { vcallHandleMsg(JSON.parse(ev.data)); } catch(e) {} };
+  ws.onclose = function(ev) {
+    if (!vcState || vcState.ws !== ws || vcState.ended) return;
+    vcState.peers.forEach(function(peer) { try { peer.pc.close(); } catch(e) {} });
+    vcState.peers.clear();
+    const attempt = vcState.retry || 0;
+    vcState.retry = attempt + 1;
+    const delay = Math.min(8000, 1000 * Math.pow(2, attempt));
+    setVcStatus(i18n.lang === "fa" ? "اتصال قطع شد؛ در حال تلاش مجدد..." : "Reconnecting...");
+    setTimeout(function() { if (vcState && !vcState.ended && vcState.ws === ws) openVcSocket(); }, delay);
+  };
+  ws.onerror = function() {};
+}
+
+async function vcallHandleMsg(msg) {
+  if (!vcState) return;
+  switch (msg.type) {
+    case "room-state": {
+      vcState.sessionId = msg.sessionId;
+      const others = msg.participants || [];
+      if (others.length) setVcName(others[0].name);
+      setVcStatus(i18n.lang === "fa" ? "در حال اتصال..." : "Connecting...");
+      for (const o of others) {
+        if (!vcState.peers.has(o.guestId)) await vcCreatePeer(o.guestId, o.name, true);
+      }
+      break;
+    }
+    case "user-joined":
+      setVcName(msg.name);
+      setVcStatus(i18n.lang === "fa" ? "در حال اتصال..." : "Connecting...");
+      break;
+    case "join-request":
+      // 1:1 call - the host admits the other side automatically
+      if (vcState.isHost) vcSend({ type: "admit", requestId: msg.requestId });
+      break;
+    case "admitted":
+      setVcStatus(i18n.lang === "fa" ? "در حال اتصال..." : "Connecting...");
+      break;
+    case "denied":
+      toast(i18n.lang === "fa" ? "تماس رد شد" : "Call denied");
+      vcEnd(false);
+      break;
+    case "waiting":
+      setVcStatus(i18n.lang === "fa" ? "در انتظار پاسخ..." : "Waiting...");
+      break;
+    case "offer":
+      await vcHandleOffer(msg);
+      break;
+    case "answer":
+      await vcHandleAnswer(msg);
+      break;
+    case "ice-candidate":
+      await vcHandleIce(msg);
+      break;
+    case "room-full":
+      toast(i18n.lang === "fa" ? "ظرفیت تماس تکمیل است (حداکثر ۲ نفر)" : "Call is full (max 2 people)");
+      vcEnd(false);
+      break;
+    case "user-left":
+      if (msg.name) toast(msg.name + (i18n.lang === "fa" ? " تماس را پایان داد" : " ended the call"));
+      vcEnd(false);
+      break;
+    case "meeting-ended":
+    case "room-ended":
+      vcEnd(false);
+      break;
+  }
+}
+
+async function vcCreatePeer(guestId, name, initiator) {
+  if (!vcState || vcState.peers.has(guestId)) return vcState ? vcState.peers.get(guestId) : null;
+  let config = { iceServers: [{ urls: "stun:stun.l.google.com:19302" }] };
+  try { config = await getRtcConfig(); } catch(e) {}
+  const pc = new RTCPeerConnection(config);
+  const peer = { pc, guestId, name, remoteSet: false, pendingIce: [] };
+  vcState.peers.set(guestId, peer);
+  if (vcState.localStream) {
+    vcState.localStream.getAudioTracks().forEach(function(t) { try { pc.addTrack(t, vcState.localStream); } catch(e) {} });
+  } else if (initiator) {
+    pc.addTransceiver("audio", { direction: "recvonly" });
+  }
+  pc.ontrack = function(ev) {
+    const audio = document.getElementById("vcAudio");
+    if (audio) {
+      audio.srcObject = ev.streams[0] || new MediaStream([ev.track]);
+      audio.muted = !vcState.speakerOn;
+      audio.play().catch(function() {});
+    }
+    vcStartTimer();
+  };
+  pc.onicecandidate = function(ev) {
+    if (ev.candidate) vcSend({ type: "ice-candidate", targetId: guestId, candidate: ev.candidate.toJSON ? ev.candidate.toJSON() : { candidate: ev.candidate.candidate, sdpMid: ev.candidate.sdpMid, sdpMLineIndex: ev.candidate.sdpMLineIndex } });
+  };
+  pc.onconnectionstatechange = function() {
+    if (pc.connectionState === "connected") vcStartTimer();
+    if (pc.connectionState === "failed") { try { pc.restartIce && pc.restartIce(); } catch(e) {} }
+  };
+  if (initiator) {
+    try {
+      const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: false });
+      await pc.setLocalDescription(offer);
+      await new Promise(function(res) {
+        if (pc.iceGatheringState === "complete") return res();
+        const t = setTimeout(res, 1200);
+        pc.addEventListener("icegatheringstatechange", function() { if (pc.iceGatheringState === "complete") { clearTimeout(t); res(); } });
+      });
+      vcSend({ type: "offer", targetId: guestId, offer: { type: pc.localDescription.type, sdp: pc.localDescription.sdp } });
+    } catch(e) { console.log("vc offer failed:", e && e.message); }
+  }
+  return peer;
+}
+
+async function vcHandleOffer(msg) {
+  if (!vcState) return;
+  let peer = vcState.peers.get(msg.fromId);
+  if (!peer) peer = await vcCreatePeer(msg.fromId, msg.fromName, false);
+  if (!peer) return;
+  await peer.pc.setRemoteDescription(new RTCSessionDescription(msg.offer));
+  peer.remoteSet = true;
+  for (const c of peer.pendingIce) { try { await peer.pc.addIceCandidate(new RTCIceCandidate(c)); } catch(e) {} }
+  peer.pendingIce = [];
+  const answer = await peer.pc.createAnswer();
+  await peer.pc.setLocalDescription(answer);
+  vcSend({ type: "answer", targetId: msg.fromId, answer: { type: peer.pc.localDescription.type, sdp: peer.pc.localDescription.sdp } });
+  vcStartTimer();
+}
+
+async function vcHandleAnswer(msg) {
+  if (!vcState) return;
+  const peer = vcState.peers.get(msg.fromId);
+  if (!peer || peer.pc.signalingState === "stable") return;
+  await peer.pc.setRemoteDescription(new RTCSessionDescription(msg.answer));
+  peer.remoteSet = true;
+  for (const c of peer.pendingIce) { try { await peer.pc.addIceCandidate(new RTCIceCandidate(c)); } catch(e) {} }
+  peer.pendingIce = [];
+}
+
+async function vcHandleIce(msg) {
+  if (!vcState) return;
+  const peer = vcState.peers.get(msg.fromId);
+  if (!peer) return;
+  if (!peer.remoteSet || !peer.pc.remoteDescription) { peer.pendingIce.push(msg.candidate); return; }
+  try { await peer.pc.addIceCandidate(new RTCIceCandidate(msg.candidate)); } catch(e) {}
+}
+
+function vcStartTimer() {
+  if (!vcState || vcState.timer) return;
+  vcState.startedAt = Date.now();
+  setVcStatus("");
+  const el = document.getElementById("vcTimer");
+  vcState.timer = setInterval(function() {
+    const s = Math.floor((Date.now() - vcState.startedAt) / 1000);
+    const mm = String(Math.floor(s / 60)).padStart(2, "0");
+    const ss = String(s % 60).padStart(2, "0");
+    if (el) el.textContent = mm + ":" + ss;
+  }, 500);
+}
+
+function vcToggleSpeaker() {
+  if (!vcState) return;
+  vcState.speakerOn = !vcState.speakerOn;
+  const audio = document.getElementById("vcAudio");
+  if (audio) audio.muted = !vcState.speakerOn;
+  const btn = document.getElementById("vcSpeakerBtn");
+  if (btn) btn.style.cssText = "width:76px;height:76px;min-width:76px;border-radius:50%;border:0;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;background:" + (vcState.speakerOn ? "#ffffff" : "rgba(255,255,255,.28)") + ";color:" + (vcState.speakerOn ? "#1f2d3d" : "#ffffff");
+}
+
+function vcToggleMute() {
+  if (!vcState) return;
+  vcState.micOn = !vcState.micOn;
+  if (vcState.localStream) vcState.localStream.getAudioTracks().forEach(function(t) { t.enabled = vcState.micOn; });
+  const btn = document.getElementById("vcMuteBtn");
+  if (btn) btn.innerHTML = vcState.micOn ? SVG.mic : SVG.micOff;
+  vcSend({ type: "mic-toggle", micOn: vcState.micOn });
+}
+
+function vcPagehide() { try { vcSend({ type: "leave" }); } catch(e) {} }
+
+function vcallCleanup() {
+  if (!vcState) return;
+  try { if (vcState.timer) clearInterval(vcState.timer); } catch(e) {}
+  vcState.peers.forEach(function(peer) { try { peer.pc.close(); } catch(e) {} });
+  vcState.peers.clear();
+  if (vcState.localStream) vcState.localStream.getTracks().forEach(function(t) { try { t.stop(); } catch(e) {} });
+  if (vcState.ws) { try { vcState.ws.close(1000, "bye"); } catch(e) {} }
+  vcState = null;
+}
+
+function vcEnd(explicit) {
+  if (!vcState || vcState.ended) return;
+  vcState.ended = true;
+  try { vcSend({ type: "leave" }); } catch(e) {}
+  const started = !!vcState.startedAt;
+  vcallCleanup();
+  const el = document.getElementById("vcTimer");
+  const st = document.getElementById("vcStatus");
+  if (el) el.textContent = "00:00";
+  if (st) st.textContent = i18n.lang === "fa" ? "تماس پایان یافت" : "Call ended";
+  setTimeout(function() {
+    navigate("home");
+    if (explicit || started) toast(i18n.lang === "fa" ? "تماس پایان یافت" : "Call ended");
+  }, 1600);
+}
+
 // ==================== Events & Init ====================
 function attachEvents() {
   if (window.__deepLinked) return;
   const params = new URLSearchParams(location.search);
+  // Voice call invite link: /?vcall=CODE (WEB ONLY - blocked on Android)
+  let vcode = (params.get("vcall") || "").toUpperCase().split("-").join("").slice(0, 8);
+  if (vcode && currentPage === "home") {
+    window.__deepLinked = true;
+    try { history.replaceState(null, "", "/"); } catch(e) {}
+    if (isAndroidDevice()) {
+      toast(i18n.lang === "fa" ? "تماس صوتی فقط در نسخه وب فعال است؛ در اندروید غیرفعال است" : "Voice call is web-only and disabled on Android");
+    } else {
+      navigate("vcall", { roomId: vcode, isHost: false });
+    }
+    return;
+  }
   let code = (params.get("room") || "").toUpperCase();
   if (!code && location.pathname.indexOf("/j/") === 0) code = decodeURIComponent(location.pathname.slice(3)).toUpperCase();
   code = code.split("-").join("").slice(0, 8);
