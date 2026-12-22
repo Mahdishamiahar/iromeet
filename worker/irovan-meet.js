@@ -8107,13 +8107,22 @@ async function startVoiceCall() {
 // ---- Voice call page (looks exactly like the native call screen) ----
 let vcState = null;
 
+// Clean Material-style call icons (filled handset for End, speaker with
+// waves / x, mic on / mic-off with slash). Global so toggles can swap them.
+const VC_IC = {
+  speaker: '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z" fill="currentColor" stroke="none"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>',
+  speakerOff: '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z" fill="currentColor" stroke="none"/><line x1="17" y1="9" x2="23" y2="15"/><line x1="23" y1="9" x2="17" y2="15"/></svg>',
+  end: '<svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor" stroke="none" style="transform:rotate(135deg)"><path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.02-.24c1.12.37 2.33.57 3.57.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.24.2 2.45.57 3.57a1 1 0 0 1-.25 1.02l-2.2 2.2z"/></svg>',
+  mic: '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3" fill="currentColor" stroke="none"/><path d="M5 10v1a7 7 0 0 0 14 0v-1"/><line x1="12" y1="18" x2="12" y2="22"/></svg>',
+  micOff: '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="2" y1="2" x2="22" y2="22"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V5a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/><line x1="12" y1="19" x2="12" y2="23"/></svg>',
+  link: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>'
+};
+
 function renderVcall(params) {
   const cloudSvg = '<svg viewBox="0 0 200 130" width="190" height="124" style="filter:drop-shadow(0 10px 24px rgba(0,0,0,.22))">' +
     '<g fill="#ffffff"><ellipse cx="58" cy="86" rx="40" ry="31"/><ellipse cx="100" cy="60" rx="44" ry="40"/><ellipse cx="142" cy="86" rx="42" ry="33"/><rect x="52" y="84" width="96" height="32" rx="16"/></g>' +
     '<ellipse cx="88" cy="58" rx="7.5" ry="11" fill="#1c1c1c"/><ellipse cx="118" cy="58" rx="7.5" ry="11" fill="#1c1c1c"/></svg>';
-  const speakerIc = '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z" fill="currentColor" stroke="none"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
-  const endIc = '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91"/><line x1="22" y1="2" x2="2" y2="22"/></svg>';
-  const muteIc = SVG.micOff;
+  const muteIc = VC_IC.micOff;
   return '<style>@keyframes vcUp{from{transform:translateY(40px);opacity:0}to{transform:translateY(0);opacity:1}}' +
     '#vcRoot{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;align-items:center;background:radial-gradient(130% 100% at 50% 22%, #67a3de 0%, #4080c5 55%, #2a5e9c 100%);font-family:inherit}' +
     '.vc-circle{width:76px;height:76px;min-width:76px;border-radius:50%;border:0;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}' +
@@ -8124,11 +8133,12 @@ function renderVcall(params) {
     '<div id="vcName" style="margin-top:14px;color:#ffffff;font-size:24px;font-weight:700;text-shadow:0 1px 6px rgba(0,0,0,.25)">' + esc(params.peerName || "") + '</div>' +
     '<div id="vcTimer" style="margin-top:6px;color:#ffffff;font-size:17px;font-weight:600;opacity:.95;letter-spacing:2px;direction:ltr">00:00</div>' +
     '<div id="vcStatus" style="margin-top:4px;color:rgba(255,255,255,.85);font-size:13px">' + (i18n.lang === "fa" ? "در حال برقراری تماس..." : "Connecting...") + '</div>' +
+    '<button type="button" id="vcCopyBtn" onclick="vcCopyInvite()" style="margin-top:16px;display:inline-flex;align-items:center;gap:8px;border:0;border-radius:999px;padding:9px 18px;background:rgba(255,255,255,.22);color:#ffffff;font-size:13px;font-weight:700;font-family:inherit;cursor:pointer">' + VC_IC.link + (i18n.lang === "fa" ? "کپی لینک دعوت" : "Copy invite link") + '</button>' +
     '</div>' +
     '<div style="flex:1"></div>' +
     '<div style="display:flex;justify-content:center;align-items:flex-start;gap:44px;margin-bottom:calc(30px + env(safe-area-inset-bottom,0px))">' +
-    '<div style="display:flex;flex-direction:column;align-items:center"><button type="button" class="vc-circle" id="vcSpeakerBtn" onclick="vcToggleSpeaker()" style="background:#ffffff;color:#1f2d3d">' + speakerIc + '</button><span class="vc-label">Speaker</span></div>' +
-    '<div style="display:flex;flex-direction:column;align-items:center"><button type="button" class="vc-circle" id="vcEndBtn" onclick="vcEnd(true)" style="background:#e53935;color:#ffffff">' + endIc + '</button><span class="vc-label">End</span></div>' +
+    '<div style="display:flex;flex-direction:column;align-items:center"><button type="button" class="vc-circle" id="vcSpeakerBtn" onclick="vcToggleSpeaker()" style="background:#ffffff;color:#1f2d3d">' + VC_IC.speaker + '</button><span class="vc-label">Speaker</span></div>' +
+    '<div style="display:flex;flex-direction:column;align-items:center"><button type="button" class="vc-circle" id="vcEndBtn" onclick="vcEnd(true)" style="background:#e53935;color:#ffffff">' + VC_IC.end + '</button><span class="vc-label">End</span></div>' +
     '<div style="display:flex;flex-direction:column;align-items:center"><button type="button" class="vc-circle" id="vcMuteBtn" onclick="vcToggleMute()" style="background:rgba(255,255,255,.28);color:#ffffff">' + muteIc + '</button><span class="vc-label">Mute</span></div>' +
     '</div>' +
     '<audio id="vcAudio" autoplay playsinline style="display:none"></audio>' +
@@ -8333,7 +8343,12 @@ function vcToggleSpeaker() {
   const audio = document.getElementById("vcAudio");
   if (audio) audio.muted = !vcState.speakerOn;
   const btn = document.getElementById("vcSpeakerBtn");
-  if (btn) btn.style.cssText = "width:76px;height:76px;min-width:76px;border-radius:50%;border:0;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;background:" + (vcState.speakerOn ? "#ffffff" : "rgba(255,255,255,.28)") + ";color:" + (vcState.speakerOn ? "#1f2d3d" : "#ffffff");
+  if (btn) {
+    btn.innerHTML = vcState.speakerOn ? VC_IC.speaker : VC_IC.speakerOff;
+    btn.style.background = vcState.speakerOn ? "#ffffff" : "rgba(255,255,255,.28)";
+    btn.style.color = vcState.speakerOn ? "#1f2d3d" : "#ffffff";
+  }
+  toast(i18n.lang === "fa" ? (vcState.speakerOn ? "بلندگو روشن شد" : "بلندگو خاموش شد") : (vcState.speakerOn ? "Speaker on" : "Speaker off"));
 }
 
 function vcToggleMute() {
@@ -8341,8 +8356,31 @@ function vcToggleMute() {
   vcState.micOn = !vcState.micOn;
   if (vcState.localStream) vcState.localStream.getAudioTracks().forEach(function(t) { t.enabled = vcState.micOn; });
   const btn = document.getElementById("vcMuteBtn");
-  if (btn) btn.innerHTML = vcState.micOn ? SVG.mic : SVG.micOff;
+  if (btn) {
+    btn.innerHTML = vcState.micOn ? VC_IC.mic : VC_IC.micOff;
+    btn.style.background = vcState.micOn ? "rgba(255,255,255,.28)" : "#e53935";
+  }
   vcSend({ type: "mic-toggle", micOn: vcState.micOn });
+  toast(i18n.lang === "fa" ? (vcState.micOn ? "میکروفون روشن شد" : "میکروفون خاموش شد") : (vcState.micOn ? "Microphone on" : "Microphone muted"));
+}
+
+async function vcCopyInvite() {
+  if (!vcState) return;
+  const link = location.origin + "/?vcall=" + vcState.roomId;
+  let ok = false;
+  try { await navigator.clipboard.writeText(link); ok = true; } catch(e) {}
+  if (!ok) {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = link;
+      ta.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+      document.body.appendChild(ta);
+      ta.focus(); ta.select();
+      ok = document.execCommand("copy");
+      ta.remove();
+    } catch(e) {}
+  }
+  toast(ok ? (i18n.lang === "fa" ? "لینک دعوت کپی شد؛ برای دوستتان بفرستید" : "Invite link copied") : link);
 }
 
 function vcPagehide() { try { vcSend({ type: "leave" }); } catch(e) {} }
