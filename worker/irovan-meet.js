@@ -3438,12 +3438,14 @@ function toast(msg) {
 
 function esc(s) { return String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
 
-// Android device (app WebView or Android browser). Voice calls are WEB-ONLY:
-// on Android every version shows the option as disabled and can never start one.
+// "Android" here means ONLY the native iromeet APK (its WebView exposes the
+// AndroidIromeet bridge). Browsers on Android phones (Chrome, Firefox, ...)
+// are the WEB and voice calls work there. Voice calls are disabled only
+// inside the APK: every version shows the option as disabled and can never
+// start or join one.
 function isAndroidDevice() {
   try {
     if (window.AndroidIromeet) return true;
-    if (/Android/i.test(navigator.userAgent || "")) return true;
   } catch(e) {}
   return false;
 }
