@@ -1015,9 +1015,14 @@ public class MainActivity extends Activity {
             // another one would double-log the entry. The telecom row the system
             // logs itself only shows "iromeet"; at meetingStop we delete that
             // system row and keep OUR row with the meeting name.
+            // v3.37: refresh the CHIP contact (number = IR_NUMBER, name = this
+            // meeting) so One UI's in-call chip & call notification resolve the
+            // telecom address to the meeting name + app logo instead of showing
+            // a raw number with the stock green SIM-call icon.
             logType = type;
             if (Build.VERSION.SDK_INT >= 26 && callHandle != null
                     && CallService.outgoing == null && CallService.active == null) {
+                try { CallContacts.mirrorChip(MainActivity.this, label); } catch (Exception e) {}
                 try {
                     TelecomManager tm = getSystemService(TelecomManager.class);
                     Bundle ex = new Bundle();
@@ -1078,6 +1083,9 @@ public class MainActivity extends Activity {
                 // the native call screen and gets logged in the phone call log with the name
                 if (Build.VERSION.SDK_INT >= 26 && callHandle != null) {
                     try {
+                        // v3.37: chip contact = caller name so One UI shows the
+                        // caller's name + app logo, not a raw number + green icon
+                        try { CallContacts.mirrorChip(MainActivity.this, name); } catch (Exception e) {}
                         TelecomManager tm = getSystemService(TelecomManager.class);
                         Bundle inner = new Bundle();
                         inner.putString("ir_name", name);

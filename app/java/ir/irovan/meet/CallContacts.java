@@ -35,54 +35,83 @@ public class CallContacts {
         try {
             byte[] photo = logoBytes(c);
             long rawId = findRawContact(c, label);
-
-            ArrayList<ContentProviderOperation> ops = new ArrayList<ContentProviderOperation>();
-            if (rawId <= 0) {
-                // fresh local contact (no account = saved on the device)
-                ops.add(ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
-                        .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null)
-                        .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, null).build());
-                ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
-                        .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
-                        .withValue(ContactsContract.Data.MIMETYPE,
-                                ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE)
-                        .withValue(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, label).build());
-                ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
-                        .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
-                        .withValue(ContactsContract.Data.MIMETYPE,
-                                ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE)
-                        .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, label)
-                        .withValue(ContactsContract.CommonDataKinds.Phone.TYPE,
-                                ContactsContract.CommonDataKinds.Phone.TYPE_CUSTOM)
-                        .withValue(ContactsContract.CommonDataKinds.Phone.LABEL, "iromeet")
-                        .withValue(ContactsContract.CommonDataKinds.Phone.IS_PRIMARY, 1).build());
-                ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
-                        .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
-                        .withValue(ContactsContract.Data.MIMETYPE,
-                                ContactsContract.CommonDataKinds.Photo.CONTENT_ITEM_TYPE)
-                        .withValue(ContactsContract.CommonDataKinds.Photo.PHOTO, photo).build());
-            } else {
-                // existing contact for the same meeting: refresh name + photo
-                ops.add(ContentProviderOperation.newUpdate(ContactsContract.Data.CONTENT_URI)
-                        .withSelection(ContactsContract.Data.RAW_CONTACT_ID + "=? AND "
-                                + ContactsContract.Data.MIMETYPE + "=?",
-                                new String[]{ String.valueOf(rawId),
-                                        ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE })
-                        .withValue(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, label).build());
-                // remove any old photo, then write the current logo
-                ops.add(ContentProviderOperation.newDelete(ContactsContract.Data.CONTENT_URI)
-                        .withSelection(ContactsContract.Data.RAW_CONTACT_ID + "=? AND "
-                                + ContactsContract.Data.MIMETYPE + "=?",
-                                new String[]{ String.valueOf(rawId),
-                                        ContactsContract.CommonDataKinds.Photo.CONTENT_ITEM_TYPE }).build());
-                ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
-                        .withValue(ContactsContract.Data.RAW_CONTACT_ID, rawId)
-                        .withValue(ContactsContract.Data.MIMETYPE,
-                                ContactsContract.CommonDataKinds.Photo.CONTENT_ITEM_TYPE)
-                        .withValue(ContactsContract.CommonDataKinds.Photo.PHOTO, photo).build());
-            }
-            c.getContentResolver().applyBatch(ContactsContract.AUTHORITY, ops);
+            upsertContact(c, rawId, label, label, photo);
         } catch (Exception e) {}
+    }
+
+    // v3.37: the ACTIVE-MEETING chip contact. Samsung's in-call chip and call
+    // notification resolve the telecom ADDRESS (tel:IR_NUMBER) against the
+    // user's Contacts. Keeping a contact whose NUMBER = IR_NUMBER and whose
+    // NAME/PHOTO = current meeting name + app logo makes One UI show the
+    // meeting name and the iromeet icon instead of a raw number with the
+    // stock green handset — i.e. the active meeting no longer looks like a
+    // normal SIM call. Refreshed right before every outgoing/incoming telecom
+    // call so the chip always carries the CURRENT meeting or caller name.
+    public static void mirrorChip(Context c, String label) {
+        if (c == null || label == null || label.length() == 0 || !canWrite(c)) return;
+        try {
+            String number = MainActivity.IR_NUMBER;
+            if (number == null || number.length() == 0) return;
+            byte[] photo = logoBytes(c);
+            long rawId = findRawContact(c, number);
+            upsertContact(c, rawId, label, number, photo);
+        } catch (Exception e) {}
+    }
+
+    // shared create-or-update: refreshes name + number + photo on one raw contact
+    private static void upsertContact(Context c, long rawId, String name, String number, byte[] photo) {
+        ArrayList<ContentProviderOperation> ops = new ArrayList<ContentProviderOperation>();
+        if (rawId <= 0) {
+            // fresh local contact (no account = saved on the device)
+            ops.add(ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
+                    .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null)
+                    .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, null).build());
+            ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                    .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                    .withValue(ContactsContract.Data.MIMETYPE,
+                            ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE)
+                    .withValue(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, name).build());
+            ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                    .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                    .withValue(ContactsContract.Data.MIMETYPE,
+                            ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE)
+                    .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, number)
+                    .withValue(ContactsContract.CommonDataKinds.Phone.TYPE,
+                            ContactsContract.CommonDataKinds.Phone.TYPE_CUSTOM)
+                    .withValue(ContactsContract.CommonDataKinds.Phone.LABEL, "iromeet")
+                    .withValue(ContactsContract.CommonDataKinds.Phone.IS_PRIMARY, 1).build());
+            ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                    .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                    .withValue(ContactsContract.Data.MIMETYPE,
+                            ContactsContract.CommonDataKinds.Photo.CONTENT_ITEM_TYPE)
+                    .withValue(ContactsContract.CommonDataKinds.Photo.PHOTO, photo).build());
+        } else {
+            // existing contact for the same number: refresh name (+ number) + photo
+            ops.add(ContentProviderOperation.newUpdate(ContactsContract.Data.CONTENT_URI)
+                    .withSelection(ContactsContract.Data.RAW_CONTACT_ID + "=? AND "
+                            + ContactsContract.Data.MIMETYPE + "=?",
+                            new String[]{ String.valueOf(rawId),
+                                    ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE })
+                    .withValue(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, name).build());
+            ops.add(ContentProviderOperation.newUpdate(ContactsContract.Data.CONTENT_URI)
+                    .withSelection(ContactsContract.Data.RAW_CONTACT_ID + "=? AND "
+                            + ContactsContract.Data.MIMETYPE + "=?",
+                            new String[]{ String.valueOf(rawId),
+                                    ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE })
+                    .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, number).build());
+            // remove any old photo, then write the current logo
+            ops.add(ContentProviderOperation.newDelete(ContactsContract.Data.CONTENT_URI)
+                    .withSelection(ContactsContract.Data.RAW_CONTACT_ID + "=? AND "
+                            + ContactsContract.Data.MIMETYPE + "=?",
+                            new String[]{ String.valueOf(rawId),
+                                    ContactsContract.CommonDataKinds.Photo.CONTENT_ITEM_TYPE }).build());
+            ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                    .withValue(ContactsContract.Data.RAW_CONTACT_ID, rawId)
+                    .withValue(ContactsContract.Data.MIMETYPE,
+                            ContactsContract.CommonDataKinds.Photo.CONTENT_ITEM_TYPE)
+                    .withValue(ContactsContract.CommonDataKinds.Photo.PHOTO, photo).build());
+        }
+        c.getContentResolver().applyBatch(ContactsContract.AUTHORITY, ops);
     }
 
     // raw contact id whose Phone.NUMBER equals the label, or -1
