@@ -205,8 +205,20 @@ function otpEmailHtml(code, minutes) {
 
 function emailApiKey(env) { return env.RESEND_API_KEY || env.EMAIL_API_KEY || ""; }
 
+// v3.37: pick the email provider explicitly via EMAIL_PROVIDER, or auto-detect
+// it from the API key format (Resend keys start with "re_", Brevo with
+// "xkeysib-"). Falls back to Brevo for legacy keys without a known prefix.
+function emailProvider(env) {
+  const p = String(env.EMAIL_PROVIDER || "").toLowerCase().trim();
+  if (p === "brevo" || p === "resend") return p;
+  const k = emailApiKey(env);
+  if (k.indexOf("re_") === 0) return "resend";
+  if (k.indexOf("xkeysib-") === 0) return "brevo";
+  return "brevo";
+}
+
 async function sendOtpEmail(env, toEmail, code) {
-  const provider = String(env.EMAIL_PROVIDER || "brevo").toLowerCase();
+  const provider = emailProvider(env);
   const fromRaw = String(env.EMAIL_FROM || "Irovan Meet <noreply@mail.irovanai.cv>").trim();
   const fm = fromRaw.match(/^(.*?)\s*<\s*([^>]+)\s*>$/);
   const fromName = fm ? fm[1].trim() : "Irovan Meet";
@@ -340,7 +352,7 @@ async function handleAuth(request, env, path) {
     }
     const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
     try { await sendOtpEmail(env, email, code); }
-    catch (e) { return json({ ok: false, error: "ارسال ایمیل ناموفق بود؛ بعداً امتحان کنید" }, 502); }
+    catch (e) { return json({ ok: false, error: "ارسال ایمیل ناموفق بود؛ بعداً امتحان کنید [" + String((e && e.message) || e).slice(0, 180) + "]" }, 502); }
     await otpStorePut(env, okey, { c: code, e: now + OTP_TTL_MS, a: 0, s: now }, Math.ceil(OTP_TTL_MS / 1000) + 60);
     return json({ ok: true, expires: Math.round(OTP_TTL_MS / 1000) });
   }
@@ -479,7 +491,7 @@ async function handleAuth(request, env, path) {
     }
     const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
     try { await sendOtpEmail(env, email, code); }
-    catch (e) { return json({ ok: false, error: "ارسال ایمیل ناموفق بود؛ بعداً امتحان کنید" }, 502); }
+    catch (e) { return json({ ok: false, error: "ارسال ایمیل ناموفق بود؛ بعداً امتحان کنید [" + String((e && e.message) || e).slice(0, 180) + "]" }, 502); }
     await otpStorePut(env, okey, { c: code, e: now + OTP_TTL_MS, a: 0, s: now }, Math.ceil(OTP_TTL_MS / 1000) + 60);
     return json({ ok: true, expires: Math.round(OTP_TTL_MS / 1000) });
   }
