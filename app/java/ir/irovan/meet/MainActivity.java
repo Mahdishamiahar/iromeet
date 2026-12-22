@@ -405,7 +405,11 @@ public class MainActivity extends Activity {
     // ---- v3.16: Picture-in-Picture (like YouTube) ---------------------------
 
     /** PiP params shaped like the current WebView (portrait meeting page). */
-    PictureInPictureParams pipParams() {
+    PictureInPictureParams pipParams() { return pipParams(true); }
+
+    /** v3.37: autoEnter flag is parameterized — armed while a meeting is open,
+     *  disarmed otherwise so the whole app never slides into a PiP window. */
+    PictureInPictureParams pipParams(boolean autoEnter) {
         PictureInPictureParams.Builder b = new PictureInPictureParams.Builder();
         try {
             int w = root != null && root.getWidth() > 0 ? root.getWidth() : 9;
@@ -420,9 +424,26 @@ public class MainActivity extends Activity {
             try { b.setAspectRatio(new Rational(9, 16)); } catch (Exception e2) {}
         }
         if (Build.VERSION.SDK_INT >= 31) {
-            try { b.setAutoEnterEnabled(true); } catch (Exception e) {}
+            try { b.setAutoEnterEnabled(autoEnter); } catch (Exception e) {}
         }
         return b.build();
+    }
+
+    /** v3.37 (YouTube-style auto-PiP): pre-register the PiP params with
+     *  setPictureInPictureParams() WHILE the meeting is open. On Android 12+
+     *  (Galaxy A55 runs Android 14) this is what makes the system slide the
+     *  app into the floating window on Home/swipe-up WITHOUT the app asking.
+     *  Building params only inside onUserLeaveHint is unreliable on One UI —
+     *  Samsung sometimes drops the manual enter during the leave transition. */
+    void pipArm(boolean armed) {
+        if (Build.VERSION.SDK_INT < 26) return;
+        try {
+            if (armed && !isInPictureInPictureMode()) {
+                setPictureInPictureParams(pipParams(true));
+            } else if (!armed && Build.VERSION.SDK_INT >= 31) {
+                setPictureInPictureParams(pipParams(false));
+            }
+        } catch (Exception e) {}
     }
 
     // fires when the user presses Home / opens another app WHILE this activity
@@ -925,6 +946,9 @@ public class MainActivity extends Activity {
         }};
         ticking = true;
         ui.post(netTicker);
+        // v3.37: (re-)arm auto-PiP — covers meetings opened before onResume and
+        // processes where the activity was recreated mid-meeting
+        if (inMeeting) ui.post(new Runnable() { public void run() { pipArm(true); }});
     }
 
     @Override
@@ -978,6 +1002,10 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public boolean meetingStart(String title) {
             inMeeting = true; // v3.16: allow auto Picture-in-Picture on Home
+            // v3.37: pre-register PiP params (autoEnterEnabled=true) NOW, so
+            // Android 12+ slides the meeting into a floating window the moment
+            // the user swipes home — exactly like YouTube
+            ui.post(new Runnable() { public void run() { pipArm(true); }});
             Intent i = new Intent(MainActivity.this, MeetingService.class);
             String t = title == null || title.length() == 0 ? "iromeet" : title;
             i.putExtra("title", t);
@@ -1041,7 +1069,10 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void meetingStop() {
             inMeeting = false; // v3.16: no more auto Picture-in-Picture
-            ui.post(new Runnable() { public void run() { pipCloseIfFloating(); }});
+            ui.post(new Runnable() { public void run() {
+                pipArm(false); // v3.37: disarm auto-PiP right away
+                pipCloseIfFloating();
+            }});
             // close any telecom call (incoming path) and write the final duration
             // of this meeting into the call-log row created at meeting start
             try { if (CallService.active != null || CallService.outgoing != null) CallService.markEnded(DisconnectCause.LOCAL); } catch (Exception e) {}
