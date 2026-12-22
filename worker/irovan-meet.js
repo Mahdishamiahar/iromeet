@@ -8080,7 +8080,7 @@ function chooseMeetingType() {
   const iconMeet = '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="M16 10l6-3v10l-6-3"/></svg>';
   const iconPhone = '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>';
   row.appendChild(mkOpt(iconMeet, fa ? "جلسه" : "Meeting", fa ? "با تصویر و امکانات کامل" : "Video + full features", "#e8f1fd", "#1557b0", function() { navigate("create"); }, false));
-  row.appendChild(mkOpt(iconPhone, fa ? "تماس صوتی" : "Voice call", android ? (fa ? "غیرفعال در اندروید" : "Disabled on Android") : (fa ? "فقط وب • حداکثر ۲ نفر" : "Web only • max 2 people"), android ? "#f1f3f4" : "#e9f7ef", android ? "#9aa0a6" : "#1e8e3e", startVoiceCall, android, android ? "#d93025" : null));
+  row.appendChild(mkOpt(iconPhone, fa ? "تماس صوتی" : "Voice call", android ? (fa ? "غیرفعال" : "Disabled") : (fa ? "فقط وب • حداکثر ۲ نفر" : "Web only • max 2 people"), android ? "#f1f3f4" : "#e9f7ef", android ? "#9aa0a6" : "#1e8e3e", startVoiceCall, android, android ? "#d93025" : null));
   const cancel = document.createElement("button");
   cancel.type = "button";
   cancel.textContent = fa ? "انصراف" : "Cancel";
