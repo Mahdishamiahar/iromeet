@@ -46,7 +46,9 @@ jobs:
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           HAS_KEYSTORE: ${{ secrets.KEYSTORE_BASE64 != '' }}
-        run: echo "$KEYSTORE_BASE64" | base64 -d > signing/iromeet-signing.keystore
+        run: |
+          mkdir -p signing   # the keystore file itself is gitignored
+          echo "$KEYSTORE_BASE64" | base64 -d > signing/iromeet-signing.keystore
 
       - name: Build both store flavors
         env:
