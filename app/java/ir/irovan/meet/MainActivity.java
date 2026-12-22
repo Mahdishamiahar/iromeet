@@ -981,6 +981,7 @@ public class MainActivity extends Activity {
             Intent i = new Intent(MainActivity.this, MeetingService.class);
             String t = title == null || title.length() == 0 ? "iromeet" : title;
             i.putExtra("title", t);
+            i.putExtra("start", System.currentTimeMillis()); // live duration in the notification
             try {
                 if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
             } catch (Exception e) {}
@@ -1057,6 +1058,15 @@ public class MainActivity extends Activity {
             logId = -1; logTitle = null; logStart = 0;
             Intent i = new Intent(MainActivity.this, MeetingService.class);
             i.setAction(MeetingService.ACTION_STOP);
+            try { startService(i); } catch (Exception e) {}
+        }
+
+        @JavascriptInterface
+        public void micState(boolean on) {
+            // v3.36: web layer toggled the mic — update the ongoing meeting notification
+            Intent i = new Intent(MainActivity.this, MeetingService.class);
+            i.setAction(MeetingService.ACTION_MIC);
+            i.putExtra("on", on);
             try { startService(i); } catch (Exception e) {}
         }
 

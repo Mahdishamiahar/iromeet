@@ -4290,6 +4290,8 @@ function renderMeeting(params) {
     mi('mWb', SVG.pen, fa2 ? 'تخته سفید' : 'Whiteboard', 'wbOpen(true)') +
     mi('mShare', SVG.screenShare, fa2 ? 'اشتراک صفحه' : 'Share screen', 'closeMore();toggleScreenShare()') +
     mi('mPoll', SVG.clipboard, fa2 ? 'نظرسنجی' : 'Poll', 'closeMore();startPoll()', true) +
+    ms(fa2 ? 'شبکه' : 'Network') +
+    mi('mNet', SVG.refresh, fa2 ? 'کیفیت اینترنت' : 'Network quality', 'closeMore();netQualityDialog()') +
     ms(fa2 ? 'جلسه' : 'Meeting') +
     mi('mLink', SVG.link, fa2 ? 'کپی لینک' : 'Copy link', 'closeMore();copyMeetingLink()') +
     mi('mRec', SVG.rec, fa2 ? 'ضبط جلسه' : 'Record', 'toggleRecording()', true) +
@@ -4374,6 +4376,10 @@ async function initMeeting(params) {
 
   // Display local video
   addVideoTile("local", params.name || (i18n.t("you")), true, meetingState.isHost);
+  // NetSentry: fresh per-meeting state; data-saver starts at the SD tier
+  netSentryLoadPrefs();
+  netSentryReset();
+  if (netSentry.dataSaver) netSentryApply(1, "data-saver start");
   startQualityMonitor();
   // Start the local picture explicitly; some phones leave it paused until the camera is toggled
   const localVid = document.querySelector("#tile-local video");
@@ -4439,10 +4445,27 @@ function openSocket(params) {
     const delay = Math.min(10000, 1000 * Math.pow(2, attempt));
     toast(i18n.lang === "fa" ? "اتصال قطع شد، در حال اتصال مجدد..." : "Connection lost, reconnecting...");
     setTimeout(() => {
-      if (currentPage === "meeting" && meetingState.ws === ws) openSocket(params);
+      if (currentPage !== "meeting" || meetingState.ws !== ws) return;
+      // Network is down right now: do not burn retries, wait for the 'online'
+      // event (bound once below) which reconnects the moment the link is back
+      if (navigator.onLine === false) { meetingState._waitOnline = true; return; }
+      openSocket(params);
     }, delay);
   };
   ws.onerror = () => { console.log("WebSocket error"); };
+  // Reconnect as soon as the device is back online (temporary network drop)
+  if (!meetingState._onlineBound) {
+    meetingState._onlineBound = true;
+    window.addEventListener("online", function() {
+      if (currentPage !== "meeting") return;
+      if (meetingState._waitOnline || !meetingState.ws || meetingState.ws.readyState > 1) {
+        meetingState._waitOnline = false;
+        meetingState.retry = 0;
+        toast(i18n.lang === "fa" ? "اینترنت وصل شد؛ در حال بازگشت به جلسه..." : "Back online; rejoining the meeting...");
+        openSocket(meetingState.params || {});
+      }
+    });
+  }
   // Best effort when the page unloads (refresh / tab close): send a SOFT leave
   // - the server holds the seat for 15s, so a refresh rejoins silently into the
   // same seat, while a real close is reported as "left" after 15s.
@@ -5106,7 +5129,7 @@ async function createPeerConnection(guestId, name, isInitiator) {
   
   pc.onconnectionstatechange = () => {
     console.log("Conn (" + guestId + "):", pc.connectionState);
-    if (pc.connectionState === "connected") { tuneMedia(pc); ensureOutgoingMedia(peer); }
+    if (pc.connectionState === "connected") { tuneMedia(pc); netSentrySendParams(pc); ensureOutgoingMedia(peer); }
     if (pc.connectionState === "failed") {
       // Already handled by iceconnectionstatechange, but log
       console.log("Peer connection failed for", guestId);
@@ -5386,6 +5409,8 @@ function toggleMic() {
   if (meetingState.ws && meetingState.ws.readyState === 1) {
     meetingState.ws.send(JSON.stringify({ type: "mic-toggle", micOn: meetingState.micOn }));
   }
+  // Keep the Android meeting notification (mic state line) in sync
+  try { if (window.AndroidIromeet && AndroidIromeet.micState) AndroidIromeet.micState(meetingState.micOn); } catch(e) {}
   updateControls();
   refreshBadges("local");
   // Update local tile name tag
@@ -5715,6 +5740,280 @@ function tuneMedia(pc) {
 function videoSenderOf(pc) {
   const t = pc.getTransceivers().find(function(x) { return x.receiver && x.receiver.track && x.receiver.track.kind === "video"; });
   return t ? t.sender : null;
+}
+
+// ==================== NetSentry — حالت هوشمند اینترنت ضعیف (v3.36) ====================
+// Detects a degraded link from real WebRTC stats and walks the outgoing video
+// down tier by tier instead of letting the picture collapse. On a very weak
+// link it pauses the video and keeps only the audio (the meeting stays open),
+// then restores the picture gradually as the connection recovers. A manual
+// quality picker in the More sheet sets the ceiling for the auto engine.
+var NET_TIERS = [
+  { key: "hd",    scale: 1,   fps: 30, kbps: 0,    video: true,  degrade: "balanced" },
+  { key: "sd",    scale: 2,   fps: 24, kbps: 800,  video: true,  degrade: "balanced" },
+  { key: "low",   scale: 2.5, fps: 15, kbps: 350,  video: true,  degrade: "maintain-framerate" },
+  { key: "audio", scale: 4,   fps: 10, kbps: 0,    video: false, degrade: "maintain-framerate" }
+];
+var netSentry = {
+  mode: "auto",        // manual ceiling: auto | hd | sd | low | audio
+  dataSaver: false,    // "کم‌مصرف اینترنت": caps the engine at SD and starts there
+  tier: 0,             // currently applied tier index
+  bad: 0, good: 0, cooldownUntil: 0,
+  _outPrev: null, _fps: null, _videoOff: false, active: false
+};
+
+function netSentryLoadPrefs() {
+  try { var m = localStorage.getItem("ir_netmode"); if (m) netSentry.mode = m; } catch(e) {}
+  try { netSentry.dataSaver = localStorage.getItem("ir_datasaver") === "1"; } catch(e) {}
+}
+
+// Best tier the user allows (manual mode / data-saver cap). 0 = HD.
+function netSentryCeiling() {
+  var c = 0;
+  if (netSentry.mode === "hd") c = 0;
+  else if (netSentry.mode === "sd") c = 1;
+  else if (netSentry.mode === "low") c = 2;
+  else if (netSentry.mode === "audio") c = 3;
+  if (netSentry.dataSaver && c < 1) c = 1;
+  return c;
+}
+
+// Push the current tier's encoding parameters onto one PeerConnection
+function netSentrySendParams(pc) {
+  try {
+    var t = NET_TIERS[netSentry.tier] || NET_TIERS[0];
+    (pc.getSenders() || []).forEach(function(s) {
+      if (!s || !s.track || s.track.kind !== "video") return;
+      var isScreen = !!(meetingState.screenStream && meetingState.screenStream.getVideoTracks()[0] === s.track);
+      if (isScreen) return; // never degrade shared content
+      var p = s.getParameters();
+      if (!p.encodings || !p.encodings.length) p.encodings = [{}];
+      p.encodings[0].scaleResolutionDownBy = t.scale;
+      p.encodings[0].maxFramerate = t.fps;
+      if (t.kbps > 0) p.encodings[0].maxBitrate = t.kbps * 1000;
+      try { p.encodings[0].degradationPreference = t.degrade; } catch(e) {}
+      s.setParameters(p).catch(function() {});
+    });
+  } catch(e) {}
+}
+
+// Pause / resume OUR outgoing camera without flipping the cam-toggle state,
+// so the user's camera button and what others see stay consistent after recovery
+function netSentryVideoEnabled(on) {
+  var st = meetingState.localStream;
+  if (st && st.getVideoTracks().length) st.getVideoTracks()[0].enabled = on;
+  meetingState.peers.forEach(function(p) {
+    try {
+      var vs = p.pc.getSenders().find(function(s) { return s.track && s.track.kind === "video"; });
+      if (vs && vs.track && !meetingState.screenStream) vs.track.enabled = on;
+    } catch(e) {}
+  });
+  try {
+    var tile = document.getElementById("tile-local");
+    if (tile) {
+      tile.style.position = "relative";
+      var ov = tile.querySelector(".ns-audio-only");
+      if (!on && !ov) {
+        ov = document.createElement("div");
+        ov.className = "ns-audio-only";
+        ov.style.cssText = "position:absolute;top:0;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;background:rgba(10,15,22,.72);color:#fff;font-size:13px;font-weight:600;z-index:4;text-align:center;padding:8px";
+        ov.textContent = (i18n.lang === "fa" ? "اینترنت ضعیف — فقط صدا" : "Weak network — audio only");
+        tile.appendChild(ov);
+      } else if (on && ov) {
+        ov.remove();
+      }
+    }
+  } catch(e) {}
+}
+
+// Apply a tier to every live PeerConnection and refresh the banner
+function netSentryApply(idx, why) {
+  idx = Math.max(0, Math.min(NET_TIERS.length - 1, idx));
+  var changed = idx !== netSentry.tier;
+  netSentry.tier = idx;
+  netSentry.cooldownUntil = Date.now() + 8000;
+  netSentry.bad = 0; netSentry.good = 0;
+  meetingState.peers.forEach(function(p) { netSentrySendParams(p.pc); });
+  var wantVideo = NET_TIERS[idx].video && meetingState.camOn !== false;
+  if (!wantVideo && !netSentry._videoOff) { netSentry._videoOff = true; netSentryVideoEnabled(false); }
+  else if (wantVideo && netSentry._videoOff) { netSentry._videoOff = false; netSentryVideoEnabled(true); }
+  netSentryBanner(idx);
+  if (changed) console.log("NetSentry tier ->", NET_TIERS[idx].key, why || "");
+}
+
+// Fixed top banner: yellow "quality reduced", red "video paused — audio only"
+function netSentryBanner(idx) {
+  var old = document.getElementById("nsBanner");
+  if (old) old.remove();
+  if (idx <= 0) return;
+  var fa = i18n.lang === "fa";
+  var audio = !NET_TIERS[idx].video;
+  var b = document.createElement("div");
+  b.id = "nsBanner";
+  b.style.cssText = "position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:300;display:flex;align-items:center;gap:10px;background:" + (audio ? "#b3261e" : "#a35c00") + ";color:#fff;padding:9px 14px;border-radius:16px;font-size:13px;font-weight:600;box-shadow:0 6px 18px rgba(0,0,0,.35);max-width:92vw";
+  var txt = audio
+    ? (fa ? "اینترنت ضعیف است — ویدیو خاموش شد تا صدای جلسه قطع نشود" : "Weak connection — video paused to keep audio stable")
+    : (fa ? "اینترنت ضعیف است — کیفیت تصویر خودکار کاهش یافت" : "Weak connection — video quality reduced");
+  b.innerHTML = "<span>" + txt + "</span>";
+  if (audio) {
+    var back = document.createElement("button");
+    back.textContent = fa ? "بازگشت تصویر" : "Restore video";
+    back.style.cssText = "background:rgba(255,255,255,.22);color:#fff;border:none;border-radius:12px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;flex:none";
+    back.onclick = function() { netSentryForceVideo(); };
+    b.appendChild(back);
+  }
+  var gear = document.createElement("button");
+  gear.textContent = fa ? "کیفیت" : "Quality";
+  gear.style.cssText = "background:rgba(255,255,255,.22);color:#fff;border:none;border-radius:12px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;flex:none";
+  gear.onclick = function() { netQualityDialog(); };
+  b.appendChild(gear);
+  document.body.appendChild(b);
+}
+
+// "بازگشت تصویر": climb one tier up right away; if the link is still bad the
+// engine will step down again after its cooldown, so this is always safe
+function netSentryForceVideo() {
+  netSentry.bad = 0; netSentry.good = 0;
+  netSentryApply(Math.max(0, Math.min(2, netSentry.tier - 1)), "user restore");
+}
+
+// Outgoing video fps from the first connected peer (encoder starving = weak link)
+function netSentryOutFps(now) {
+  if (meetingState.screenStream) return null;
+  for (var it = meetingState.peers.values(), r = it.next(); !r.done; r = it.next()) {
+    var peer = r.value;
+    try {
+      if (!peer.pc || peer.pc.connectionState !== "connected") continue;
+      var vs = videoSenderOf(peer.pc);
+      if (!vs || !vs.track || !vs.track.enabled) return null;
+      var done = false;
+      peer.pc.getStats().then(function(stats) {
+        stats.forEach(function(s) {
+          if (done || s.type !== "outbound-rtp" || s.kind !== "video" || !(s.framesEncoded > 0)) return;
+          done = true;
+          var prev = netSentry._outPrev;
+          if (prev && now - prev.t >= 2000) netSentry._fps = Math.max(0, (s.framesEncoded - prev.frames) * 1000 / (now - prev.t));
+          netSentry._outPrev = { frames: s.framesEncoded, t: now };
+        });
+      }).catch(function() {});
+      return netSentry._fps == null ? null : netSentry._fps;
+    } catch(e) {}
+  }
+  return null;
+}
+
+// Called every ~3 s from startDecorate(). Uses the per-peer quality samples
+// that sampleQuality() already collected (meetingState.q) plus the outgoing
+// encoder rate. Two bad samples in a row step one tier down; five good ones
+// step back up (never above the user's ceiling).
+function netSentryTick() {
+  if (currentPage !== "meeting" || !meetingState.peers) return;
+  if (!netSentry.active) { netSentryLoadPrefs(); netSentry.active = true; }
+  var now = Date.now();
+  var worst = null;
+  meetingState.q && Object.keys(meetingState.q).forEach(function(id) {
+    if (id === "local") return;
+    var q = meetingState.q[id];
+    if (!worst || q.level < worst.level) worst = q;
+  });
+  var outFps = (meetingState.camOn && !netSentry._videoOff) ? netSentryOutFps(now) : null;
+  var bad = false, good = false;
+  if (worst) {
+    bad = worst.level <= 2 || (worst.rtt || 0) > 400 || (worst.loss || 0) > 10;
+    good = worst.level >= 4 && (worst.rtt || 0) < 200 && (worst.loss || 0) < 4;
+  }
+  if (outFps !== null) {
+    if (outFps < 5) bad = true;
+    else if (outFps >= 14) good = good || worst != null;
+  }
+  if (now < netSentry.cooldownUntil) return;
+  if (bad) {
+    netSentry.bad++; netSentry.good = 0;
+    if (netSentry.bad >= 2) {
+      if (netSentry.tier < NET_TIERS.length - 1) netSentryApply(netSentry.tier + 1, "weak link");
+      else netSentry.bad = 0; // already audio-only, stay there
+    }
+  } else if (good) {
+    netSentry.good++; netSentry.bad = 0;
+    var ceil = netSentryCeiling();
+    if (netSentry.good >= 5 && netSentry.tier > ceil) {
+      netSentryApply(Math.max(ceil, netSentry.tier - 1), "link recovered");
+    }
+  } else {
+    netSentry.bad = Math.max(0, netSentry.bad - 1); // middling quality: decay slowly
+  }
+}
+
+// Clear per-meeting state (called from initMeeting / leaveMeeting)
+function netSentryReset() {
+  netSentry.active = false; netSentry.tier = 0; netSentry.bad = 0; netSentry.good = 0;
+  netSentry.cooldownUntil = 0; netSentry._outPrev = null; netSentry._fps = null; netSentry._videoOff = false;
+  var b = document.getElementById("nsBanner"); if (b) b.remove();
+  var dlg = document.getElementById("nsDialog"); if (dlg) dlg.remove();
+}
+
+// Manual quality dialog (More sheet -> "کیفیت اینترنت")
+function netQualityDialog() {
+  var old = document.getElementById("nsDialog");
+  if (old) { old.remove(); return; }
+  var fa = i18n.lang === "fa";
+  var d = document.createElement("div");
+  d.id = "nsDialog";
+  d.style.cssText = "position:fixed;top:0;left:0;right:0;bottom:0;z-index:320;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center";
+  d.onclick = function(e) { if (e.target === d) d.remove(); };
+  var card = document.createElement("div");
+  card.style.cssText = "background:#1f2a33;color:#fff;border-radius:24px 24px 0 0;padding:18px 16px 26px;width:100%;max-width:480px;max-height:80vh;overflow-y:auto";
+  var h = document.createElement("div");
+  h.textContent = fa ? "کیفیت ویدیو و اینترنت" : "Video & network quality";
+  h.style.cssText = "font-size:16px;font-weight:700;margin-bottom:4px";
+  card.appendChild(h);
+  var sub = document.createElement("div");
+  sub.textContent = fa ? "در حالت «خودکار» اگر اینترنت ضعیف شود کیفیت به‌طور خودکار کم می‌شود." : "In Auto mode quality drops automatically on a weak connection.";
+  sub.style.cssText = "font-size:12px;color:#9fb2c4;margin-bottom:14px";
+  card.appendChild(sub);
+  var modes = [
+    ["auto",  fa ? "خودکار (پیشنهادی)" : "Auto (recommended)"],
+    ["hd",    fa ? "کیفیت بالا — HD" : "High — HD"],
+    ["sd",    fa ? "عادی — SD" : "Normal — SD"],
+    ["low",   fa ? "کم‌مصرف" : "Low data"],
+    ["audio", fa ? "فقط صدا" : "Audio only"]
+  ];
+  modes.forEach(function(m) {
+    var sel = netSentry.mode === m[0];
+    var row = document.createElement("button");
+    row.style.cssText = "display:flex;align-items:center;gap:10px;width:100%;background:" + (sel ? "#2c3d50" : "transparent") + ";color:#fff;border:none;border-radius:14px;padding:12px;font-size:14px;font-weight:600;cursor:pointer;text-align:" + (fa ? "right" : "left");
+    row.innerHTML = '<span style="width:16px;height:16px;border-radius:50%;border:2px solid #8fc9f6;background:' + (sel ? "#8fc9f6" : "transparent") + ';flex:none"></span><span>' + m[1] + '</span>';
+    row.onclick = function() { netSetMode(m[0]); };
+    card.appendChild(row);
+  });
+  var sep = document.createElement("div");
+  sep.style.cssText = "height:1px;background:#31445a;margin:12px 0";
+  card.appendChild(sep);
+  var ds = document.createElement("button");
+  ds.style.cssText = "display:flex;align-items:center;gap:10px;width:100%;background:transparent;color:#fff;border:none;border-radius:14px;padding:12px;font-size:14px;font-weight:600;cursor:pointer;text-align:" + (fa ? "right" : "left");
+  ds.innerHTML = '<span style="width:40px;height:22px;border-radius:11px;background:' + (netSentry.dataSaver ? "#2fbf71" : "#3b556e") + ';position:relative;flex:none"><span style="position:absolute;top:2px;' + (netSentry.dataSaver ? "left:2px" : "right:2px") + ';width:18px;height:18px;border-radius:50%;background:#fff"></span></span><span>' + (fa ? "کم‌مصرف کردن اینترنت" : "Data saver") + '</span>';
+  ds.onclick = function() { netToggleDataSaver(); };
+  card.appendChild(ds);
+  d.appendChild(card);
+  document.body.appendChild(d);
+}
+
+function netSetMode(m) {
+  netSentry.mode = m;
+  try { localStorage.setItem("ir_netmode", m); } catch(e) {}
+  var idx = 0;
+  if (m === "sd") idx = 1; else if (m === "low") idx = 2; else if (m === "audio") idx = 3;
+  else if (m === "auto" && netSentry.dataSaver) idx = 1;
+  netSentryApply(idx, "manual " + m);
+  netQualityDialog(); // re-render with the new selection
+}
+
+function netToggleDataSaver() {
+  netSentry.dataSaver = !netSentry.dataSaver;
+  try { localStorage.setItem("ir_datasaver", netSentry.dataSaver ? "1" : "0"); } catch(e) {}
+  var c = netSentryCeiling();
+  if (netSentry.tier > c || (netSentry.dataSaver && netSentry.tier === 0)) netSentryApply(Math.max(c, netSentry.dataSaver ? 1 : netSentry.tier), "data saver");
+  netQualityDialog(); // re-render with the new toggle state
 }
 
 async function renegotiatePeer(peer) {
@@ -6462,6 +6761,7 @@ function leaveMeeting() {
   // Remove any lingering reconnect button
   const rc = document.getElementById("reconnectBtn");
   if (rc) rc.remove();
+  try { netSentryReset(); } catch(e) {}
   navigate("home");
 }
 
@@ -8228,7 +8528,7 @@ function startDecorate() {
     if (currentPage !== "meeting") return;
     n++;
     decorateTiles();
-    if (n % 3 === 0) sampleQuality();
+    if (n % 3 === 0) { sampleQuality(); netSentryTick(); }
     syncLivePlayback();
   }, 1000);
 }
@@ -8576,6 +8876,13 @@ window.setDmPolicy = setDmPolicy;
 window.pickNav = pickNav;
 window.endMeetingForAll = endMeetingForAll;
 window.sendDm = sendDm;
+window.netQualityDialog = netQualityDialog;
+window.netSetMode = netSetMode;
+window.netToggleDataSaver = netToggleDataSaver;
+window.netSentryForceVideo = netSentryForceVideo;
+window.netSentryApply = netSentryApply;
+window.netSentryReset = netSentryReset;
+window.netSentryTick = netSentryTick;
 </script>
 </body>
 </html>`;

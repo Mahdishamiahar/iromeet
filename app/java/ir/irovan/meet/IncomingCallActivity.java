@@ -51,7 +51,7 @@ public class IncomingCallActivity extends Activity {
         try {
             Intent act = new Intent(c, IncomingCallActivity.class)
                     .putExtra("name", who).putExtra("url", u)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             PendingIntent full = PendingIntent.getActivity(c, 21, act,
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
@@ -94,6 +94,11 @@ public class IncomingCallActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         inst = this;
+        setupWindow();
+        handleIntent(getIntent());
+    }
+
+    void setupWindow() {
         Window w = getWindow();
         if (Build.VERSION.SDK_INT >= 27) {
             setShowWhenLocked(true);
@@ -104,8 +109,24 @@ public class IncomingCallActivity extends Activity {
                     | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         }
         w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
 
-        Intent it = getIntent();
+    // v3.36: a second incoming call while this one is still ringing — re-ring
+    // with the new caller instead of silently dropping it
+    @Override
+    protected void onNewIntent(Intent it) {
+        super.onNewIntent(it);
+        setIntent(it);
+        if (it == null) return;
+        if ("decline".equals(it.getStringExtra("action"))) { endCall(true, false); return; }
+        h.removeCallbacks(timeout);
+        stopRing();
+        cancelRingNotif();
+        ended = false;
+        handleIntent(it);
+    }
+
+    void handleIntent(Intent it) {
         name = it.getStringExtra("name");
         url = it.getStringExtra("url");
         String action = it.getStringExtra("action");
