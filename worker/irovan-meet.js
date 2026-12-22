@@ -3583,7 +3583,7 @@ function navigate(page, params = {}) {
     page = "login";
   }
   if (page === "vcall" && isAndroidDevice()) {
-    toast(i18n.lang === "fa" ? "تماس صوتی فقط در نسخه وب فعال است؛ در اندروید غیرفعال است" : "Voice call is web-only and disabled on Android");
+    toast(i18n.lang === "fa" ? "موقتا در اندروید غیرفعال است" : "Temporarily disabled on Android");
     page = "home";
   }
   if (typeof closePresentStage === "function") closePresentStage();
@@ -8063,14 +8063,14 @@ function chooseMeetingType() {
   title.style.cssText = "font-size:18px;font-weight:800;color:#1f2d3d;text-align:center;margin-bottom:16px";
   const row = document.createElement("div");
   row.style.cssText = "display:flex;gap:10px";
-  const mkOpt = function(iconHtml, label, sub, bg, color, fn, disabled) {
+  const mkOpt = function(iconHtml, label, sub, bg, color, fn, disabled, subColor) {
     const b = document.createElement("button");
     b.type = "button";
-    b.style.cssText = "flex:1;border:0;border-radius:20px;padding:16px 10px;cursor:" + (disabled ? "not-allowed" : "pointer") + ";font-family:inherit;background:" + bg + ";color:" + color + ";opacity:" + (disabled ? ".55" : "1") + ";display:flex;flex-direction:column;align-items:center;gap:8px";
-    b.innerHTML = iconHtml + '<span style="font-size:15px;font-weight:700">' + label + '</span>' + (sub ? '<span style="font-size:11px;opacity:.85;font-weight:600">' + sub + '</span>' : '');
+    b.style.cssText = "flex:1;border:0;border-radius:20px;padding:16px 10px;cursor:" + (disabled ? "not-allowed" : "pointer") + ";font-family:inherit;background:" + bg + ";color:" + color + ";display:flex;flex-direction:column;align-items:center;gap:8px";
+    b.innerHTML = iconHtml + '<span style="font-size:15px;font-weight:700">' + label + '</span>' + (sub ? '<span style="font-size:11px;font-weight:700;opacity:' + (subColor ? "1" : ".85") + ';' + (subColor ? "color:" + subColor : "") + '">' + sub + '</span>' : '');
     b.onclick = function() {
       scrim.remove();
-      if (disabled) toast(fa ? "تماس صوتی فقط در نسخه وب فعال است؛ در اندروید غیرفعال است" : "Voice call is web-only and disabled on Android");
+      if (disabled) toast(fa ? "موقتا در اندروید غیرفعال است" : "Temporarily disabled on Android");
       else fn();
     };
     return b;
@@ -8078,7 +8078,7 @@ function chooseMeetingType() {
   const iconMeet = '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="M16 10l6-3v10l-6-3"/></svg>';
   const iconPhone = '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>';
   row.appendChild(mkOpt(iconMeet, fa ? "جلسه" : "Meeting", fa ? "با تصویر و امکانات کامل" : "Video + full features", "#e8f1fd", "#1557b0", function() { navigate("create"); }, false));
-  row.appendChild(mkOpt(iconPhone, fa ? "تماس صوتی" : "Voice call", android ? (fa ? "غیرفعال در اندروید" : "Disabled on Android") : (fa ? "فقط وب • حداکثر ۲ نفر" : "Web only • max 2 people"), android ? "#f1f3f4" : "#e9f7ef", android ? "#9aa0a6" : "#1e8e3e", startVoiceCall, android));
+  row.appendChild(mkOpt(iconPhone, fa ? "تماس صوتی" : "Voice call", android ? (fa ? "غیرفعال در اندروید" : "Disabled on Android") : (fa ? "فقط وب • حداکثر ۲ نفر" : "Web only • max 2 people"), android ? "#f1f3f4" : "#e9f7ef", android ? "#9aa0a6" : "#1e8e3e", startVoiceCall, android, android ? "#d93025" : null));
   const cancel = document.createElement("button");
   cancel.type = "button";
   cancel.textContent = fa ? "انصراف" : "Cancel";
@@ -8091,7 +8091,7 @@ function chooseMeetingType() {
 }
 
 async function startVoiceCall() {
-  if (isAndroidDevice()) { toast(i18n.lang === "fa" ? "تماس صوتی فقط در نسخه وب فعال است؛ در اندروید غیرفعال است" : "Voice call is web-only and disabled on Android"); return; }
+  if (isAndroidDevice()) { toast(i18n.lang === "fa" ? "موقتا در اندروید غیرفعال است" : "Temporarily disabled on Android"); return; }
   if (!currentUser) { pendingPage = "create"; toast(i18n.lang === "fa" ? "برای ایجاد تماس صوتی ابتدا وارد حساب شوید" : "Sign in to start a voice call"); navigate("login"); return; }
   toast(i18n.lang === "fa" ? "در حال ایجاد تماس صوتی..." : "Creating voice call...");
   const r = await API.req("/api/rooms/create", "POST", { title: i18n.lang === "fa" ? "تماس صوتی" : "Voice call", host_name: currentUser.name, password: "", capacity: 2, allow_guests: false });
@@ -8138,7 +8138,7 @@ function setVcName(txt) { const el = document.getElementById("vcName"); if (el &
 
 async function initVcall(params) {
   if (isAndroidDevice()) {
-    toast(i18n.lang === "fa" ? "تماس صوتی فقط در نسخه وب فعال است؛ در اندروید غیرفعال است" : "Voice call is web-only and disabled on Android");
+    toast(i18n.lang === "fa" ? "موقتا در اندروید غیرفعال است" : "Temporarily disabled on Android");
     setTimeout(function() { navigate("home"); }, 50);
     return;
   }
@@ -8381,7 +8381,7 @@ function attachEvents() {
     window.__deepLinked = true;
     try { history.replaceState(null, "", "/"); } catch(e) {}
     if (isAndroidDevice()) {
-      toast(i18n.lang === "fa" ? "تماس صوتی فقط در نسخه وب فعال است؛ در اندروید غیرفعال است" : "Voice call is web-only and disabled on Android");
+      toast(i18n.lang === "fa" ? "موقتا در اندروید غیرفعال است" : "Temporarily disabled on Android");
     } else {
       navigate("vcall", { roomId: vcode, isHost: false });
     }
