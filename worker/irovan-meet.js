@@ -8141,10 +8141,10 @@ function renderVcall(params) {
     '<div id="vcStatus" style="margin-top:4px;color:rgba(255,255,255,.85);font-size:13px">' + (i18n.lang === "fa" ? "در حال برقراری تماس..." : "Connecting...") + '</div>' +
     '</div>' +
     '<div style="flex:1"></div>' +
-    '<div style="display:flex;justify-content:center;align-items:center;justify-content:space-between;gap:12px;width:calc(100% - 56px);max-width:372px;box-sizing:border-box;padding:11px 22px;margin:0 14px calc(26px + env(safe-area-inset-bottom,0px));background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.32);border-radius:100px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 10px 34px rgba(0,0,0,.20)">' +
-    '<button type="button" class="vc-circle" id="vcSpeakerBtn" onclick="vcToggleSpeaker()" style="background:#ffffff;color:#1f2d3d">' + VC_IC.speaker + '</button>' +
+    '<div style="display:flex;justify-content:center;align-items:center;justify-content:space-between;gap:12px;width:calc(100% - 56px);max-width:372px;box-sizing:border-box;padding:11px 22px;margin:0 14px calc(26px + env(safe-area-inset-bottom,0px));background:#ffffff;border-radius:100px;box-shadow:0 10px 34px rgba(0,0,0,.22)">' +
+    '<button type="button" class="vc-circle" id="vcSpeakerBtn" onclick="vcToggleSpeaker()" style="background:#ffffff;color:#16202e;box-shadow:inset 0 0 0 1.5px #e6ebf1">' + VC_IC.speaker + '</button>' +
     '<button type="button" class="vc-circle" id="vcEndBtn" onclick="vcEnd(true)" style="background:#e53935;color:#ffffff">' + VC_IC.end + '</button>' +
-    '<button type="button" class="vc-circle" id="vcMuteBtn" onclick="vcToggleMute()" style="background:rgba(255,255,255,.35);color:#ffffff">' + muteIc + '</button>' +
+    '<button type="button" class="vc-circle" id="vcMuteBtn" onclick="vcToggleMute()" style="background:rgba(38,54,73,.62);color:#ffffff">' + muteIc + '</button>' +
     '</div>' +
     '<audio id="vcAudio" autoplay playsinline style="display:none"></audio>' +
     '</div>';
@@ -8422,8 +8422,9 @@ function vcToggleSpeaker() {
   const btn = document.getElementById("vcSpeakerBtn");
   if (btn) {
     btn.innerHTML = vcState.speakerOn ? VC_IC.speaker : VC_IC.speakerOff;
-    btn.style.background = vcState.speakerOn ? "#ffffff" : "rgba(255,255,255,.28)";
-    btn.style.color = vcState.speakerOn ? "#1f2d3d" : "#ffffff";
+    btn.style.background = vcState.speakerOn ? "#ffffff" : "#e7ecf2";
+    btn.style.color = "#16202e";
+    btn.style.boxShadow = vcState.speakerOn ? "inset 0 0 0 1.5px #e6ebf1" : "none";
   }
   toast(i18n.lang === "fa" ? (vcState.speakerOn ? "بلندگو روشن شد" : "بلندگو خاموش شد") : (vcState.speakerOn ? "Speaker on" : "Speaker off"));
 }
@@ -8435,7 +8436,7 @@ function vcToggleMute() {
   const btn = document.getElementById("vcMuteBtn");
   if (btn) {
     btn.innerHTML = vcState.micOn ? VC_IC.mic : VC_IC.micOff;
-    btn.style.background = vcState.micOn ? "rgba(255,255,255,.28)" : "#e53935";
+    btn.style.background = vcState.micOn ? "rgba(38,54,73,.62)" : "#e53935";
   }
   vcSend({ type: "mic-toggle", micOn: vcState.micOn });
   toast(i18n.lang === "fa" ? (vcState.micOn ? "میکروفون روشن شد" : "میکروفون خاموش شد") : (vcState.micOn ? "Microphone on" : "Microphone muted"));
