@@ -8211,6 +8211,12 @@ async function vcallHandleMsg(msg) {
     case "user-joined":
       setVcName(msg.name);
       setVcStatus(i18n.lang === "fa" ? "در حال اتصال..." : "Connecting...");
+      // The HOST proactively offers to the new participant (no glare: the
+      // guest only answers). room-state only arrives at own join, so the
+      // offer must start here.
+      if (vcState.isHost && msg.guestId && !vcState.peers.has(msg.guestId)) {
+        try { await vcCreatePeer(msg.guestId, msg.name, true); } catch(e) {}
+      }
       break;
     case "join-request":
       // 1:1 call - the host admits the other side automatically
