@@ -8096,7 +8096,7 @@ async function startVoiceCall() {
   if (isAndroidDevice()) { toast(i18n.lang === "fa" ? "موقتا در اندروید غیرفعال است" : "Temporarily disabled on Android"); return; }
   if (!currentUser) { pendingPage = "create"; toast(i18n.lang === "fa" ? "برای ایجاد تماس صوتی ابتدا وارد حساب شوید" : "Sign in to start a voice call"); navigate("login"); return; }
   toast(i18n.lang === "fa" ? "در حال ایجاد تماس صوتی..." : "Creating voice call...");
-  const r = await API.req("/api/rooms/create", "POST", { title: i18n.lang === "fa" ? "تماس صوتی" : "Voice call", host_name: currentUser.name, password: "", capacity: 2, allow_guests: false });
+  const r = await API.req("/api/rooms/create", "POST", { title: i18n.lang === "fa" ? "تماس صوتی" : "Voice call", host_name: currentUser.name, password: "", capacity: 2, allow_guests: true });
   if (!r.ok) { toast(r.error || (i18n.lang === "fa" ? "خطا در ایجاد تماس صوتی" : "Voice call failed")); return; }
   const link = location.origin + "/?vcall=" + r.room.id;
   try { await navigator.clipboard.writeText(link); } catch(e) {}
@@ -8136,7 +8136,7 @@ function renderVcall(params) {
     '<div id="vcStatus" style="margin-top:4px;color:rgba(255,255,255,.85);font-size:13px">' + (i18n.lang === "fa" ? "در حال برقراری تماس..." : "Connecting...") + '</div>' +
     '</div>' +
     '<div style="flex:1"></div>' +
-    '<div style="display:flex;justify-content:center;align-items:flex-start;gap:44px;margin-bottom:calc(30px + env(safe-area-inset-bottom,0px))">' +
+    '<div style="display:flex;justify-content:center;align-items:center;gap:36px;padding:18px 34px 16px;margin:0 14px calc(26px + env(safe-area-inset-bottom,0px));background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.32);border-radius:46px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 10px 34px rgba(0,0,0,.20)">' +
     '<div style="display:flex;flex-direction:column;align-items:center"><button type="button" class="vc-circle" id="vcSpeakerBtn" onclick="vcToggleSpeaker()" style="background:#ffffff;color:#1f2d3d">' + VC_IC.speaker + '</button><span class="vc-label">Speaker</span></div>' +
     '<div style="display:flex;flex-direction:column;align-items:center"><button type="button" class="vc-circle" id="vcEndBtn" onclick="vcEnd(true)" style="background:#e53935;color:#ffffff">' + VC_IC.end + '</button><span class="vc-label">End</span></div>' +
     '<div style="display:flex;flex-direction:column;align-items:center"><button type="button" class="vc-circle" id="vcMuteBtn" onclick="vcToggleMute()" style="background:rgba(255,255,255,.28);color:#ffffff">' + muteIc + '</button><span class="vc-label">Mute</span></div>' +
