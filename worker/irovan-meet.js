@@ -2177,6 +2177,10 @@ export class RoomDO {
         this.broadcast({ type: "present", present: null });
         break;
 
+      case "ping":
+        try { sender.ws.send(JSON.stringify({ type: "pong" })); } catch(e) {}
+        break;
+
       case "mic-toggle":
         sender.micOn = msg.micOn;
         this.broadcast({ type: "mic-toggle", guestId: senderId, micOn: msg.micOn });
@@ -2222,7 +2226,7 @@ export class RoomDO {
       case "answer":
       case "ice-candidate":
         const target = this.sessions.get(msg.targetId);
-        if (target && target.ws.readyState === 1) {
+        if (target && target.ws && target.ws.readyState === 1) {
           target.ws.send(JSON.stringify({ ...msg, fromId: senderId, fromName: sender.name }));
         }
         break;
@@ -8122,7 +8126,7 @@ function renderVcall(params) {
   const cloudSvg = '<svg viewBox="0 0 200 130" width="190" height="124" style="filter:drop-shadow(0 10px 24px rgba(0,0,0,.22))">' +
     '<g fill="#ffffff"><ellipse cx="58" cy="86" rx="40" ry="31"/><ellipse cx="100" cy="60" rx="44" ry="40"/><ellipse cx="142" cy="86" rx="42" ry="33"/><rect x="52" y="84" width="96" height="32" rx="16"/></g>' +
     '<ellipse cx="88" cy="58" rx="7.5" ry="11" fill="#1c1c1c"/><ellipse cx="118" cy="58" rx="7.5" ry="11" fill="#1c1c1c"/></svg>';
-  const muteIc = VC_IC.micOff;
+  const muteIc = VC_IC.mic;
   return '<style>@keyframes vcUp{from{transform:translateY(40px);opacity:0}to{transform:translateY(0);opacity:1}}' +
     '#vcRoot{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;align-items:center;background:radial-gradient(130% 100% at 50% 22%, #67a3de 0%, #4080c5 55%, #2a5e9c 100%);font-family:inherit}' +
     '.vc-circle{width:76px;height:76px;min-width:76px;border-radius:50%;border:0;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}' +
@@ -8136,7 +8140,7 @@ function renderVcall(params) {
     '<div id="vcStatus" style="margin-top:4px;color:rgba(255,255,255,.85);font-size:13px">' + (i18n.lang === "fa" ? "در حال برقراری تماس..." : "Connecting...") + '</div>' +
     '</div>' +
     '<div style="flex:1"></div>' +
-    '<div style="display:flex;justify-content:center;align-items:center;gap:36px;padding:18px 34px 16px;margin:0 14px calc(26px + env(safe-area-inset-bottom,0px));background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.32);border-radius:46px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 10px 34px rgba(0,0,0,.20)">' +
+    '<div style="display:flex;justify-content:center;align-items:center;gap:24px;padding:14px 24px 12px;margin:0 14px calc(26px + env(safe-area-inset-bottom,0px));background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.32);border-radius:46px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 10px 34px rgba(0,0,0,.20)">' +
     '<div style="display:flex;flex-direction:column;align-items:center"><button type="button" class="vc-circle" id="vcSpeakerBtn" onclick="vcToggleSpeaker()" style="background:#ffffff;color:#1f2d3d">' + VC_IC.speaker + '</button><span class="vc-label">Speaker</span></div>' +
     '<div style="display:flex;flex-direction:column;align-items:center"><button type="button" class="vc-circle" id="vcEndBtn" onclick="vcEnd(true)" style="background:#e53935;color:#ffffff">' + VC_IC.end + '</button><span class="vc-label">End</span></div>' +
     '<div style="display:flex;flex-direction:column;align-items:center"><button type="button" class="vc-circle" id="vcMuteBtn" onclick="vcToggleMute()" style="background:rgba(255,255,255,.28);color:#ffffff">' + muteIc + '</button><span class="vc-label">Mute</span></div>' +
@@ -8178,8 +8182,14 @@ function openVcSocket() {
     "&is_host=" + vcState.isHost + "&token=" + encodeURIComponent(API.token || "");
   const ws = new WebSocket(wsUrl);
   vcState.ws = ws;
-  ws.onopen = function() { vcState.retry = 0; };
-  ws.onmessage = function(ev) { try { vcallHandleMsg(JSON.parse(ev.data)); } catch(e) {} };
+  ws.onopen = function() {
+    if (vcState) vcState.retry = 0;
+    // NAT/ISP keepalive: a silent websocket on mobile networks is dropped
+    // after a minute or two, which produced the endless "connection lost -
+    // retrying" loop. A tiny ping every 25s keeps the path alive.
+    if (vcState && !vcState.pingTimer) vcState.pingTimer = setInterval(function() { vcSend({ type: "ping" }); }, 25000);
+  };
+  ws.onmessage = function(ev) { try { Promise.resolve(vcallHandleMsg(JSON.parse(ev.data))).catch(function(e) { console.log("vc msg error:", e && e.message); }); } catch(e) {} };
   ws.onclose = function(ev) {
     if (!vcState || vcState.ws !== ws || vcState.ended) return;
     vcState.peers.forEach(function(peer) { try { peer.pc.close(); } catch(e) {} });
@@ -8198,6 +8208,10 @@ async function vcallHandleMsg(msg) {
   switch (msg.type) {
     case "room-state": {
       vcState.sessionId = msg.sessionId;
+      // Server is the source of truth for host status: a deep-link join always
+      // navigates with isHost:false, yet the room owner must admit the guest
+      // and offer. Without this sync the call hangs on "connecting..." forever.
+      if (typeof msg.isHost === "boolean") vcState.isHost = msg.isHost;
       const others = msg.participants || [];
       if (others.length) setVcName(others[0].name);
       setVcStatus(i18n.lang === "fa" ? "در حال اتصال..." : "Connecting...");
@@ -8214,8 +8228,18 @@ async function vcallHandleMsg(msg) {
       // The HOST proactively offers to the new participant (no glare: the
       // guest only answers). room-state only arrives at own join, so the
       // offer must start here.
-      if (vcState.isHost && msg.guestId && !vcState.peers.has(msg.guestId)) {
-        try { await vcCreatePeer(msg.guestId, msg.name, true); } catch(e) {}
+      if (vcState.isHost && msg.guestId) {
+        const ex = vcState.peers.get(msg.guestId);
+        // A peer whose WebRTC never reached "connected" (or died during a WS
+        // blip) must be rebuilt - otherwise the host never re-offers and both
+        // sides hang on "connecting..." forever.
+        if (ex && ex.pc.connectionState !== "connected") {
+          vcState.peers.delete(msg.guestId);
+          try { ex.pc.close(); } catch(e2) {}
+        }
+        if (!vcState.peers.has(msg.guestId)) {
+          try { await vcCreatePeer(msg.guestId, msg.name, true); } catch(e) {}
+        }
       }
       break;
     case "join-request":
@@ -8244,6 +8268,15 @@ async function vcallHandleMsg(msg) {
     case "room-full":
       toast(i18n.lang === "fa" ? "ظرفیت تماس تکمیل است (حداکثر ۲ نفر)" : "Call is full (max 2 people)");
       vcEnd(false);
+      break;
+    case "user-disconnected":
+      // The other side lost its socket - drop the dead peer so when it comes
+      // back a completely fresh WebRTC handshake happens.
+      if (msg.guestId && vcState.peers.has(msg.guestId)) {
+        const dpeer = vcState.peers.get(msg.guestId);
+        vcState.peers.delete(msg.guestId);
+        try { dpeer.pc.close(); } catch(e) {}
+      }
       break;
     case "user-left":
       if (msg.name) toast(msg.name + (i18n.lang === "fa" ? " تماس را پایان داد" : " ended the call"));
@@ -8298,27 +8331,46 @@ async function vcCreatePeer(guestId, name, initiator) {
 
 async function vcHandleOffer(msg) {
   if (!vcState) return;
+  if (msg.fromId === vcState.sessionId) return; // never signal ourselves
   let peer = vcState.peers.get(msg.fromId);
+  // Rebuild a dead/stale peer left over from a socket blip: calling
+  // setRemoteDescription on a closed pc throws and the message is lost.
+  if (peer && (peer.pc.connectionState === "closed" || peer.pc.connectionState === "failed")) {
+    vcState.peers.delete(msg.fromId);
+    try { peer.pc.close(); } catch(e) {}
+    peer = null;
+  }
   if (!peer) peer = await vcCreatePeer(msg.fromId, msg.fromName, false);
   if (!peer) return;
-  await peer.pc.setRemoteDescription(new RTCSessionDescription(msg.offer));
-  peer.remoteSet = true;
-  for (const c of peer.pendingIce) { try { await peer.pc.addIceCandidate(new RTCIceCandidate(c)); } catch(e) {} }
-  peer.pendingIce = [];
-  const answer = await peer.pc.createAnswer();
-  await peer.pc.setLocalDescription(answer);
-  vcSend({ type: "answer", targetId: msg.fromId, answer: { type: peer.pc.localDescription.type, sdp: peer.pc.localDescription.sdp } });
-  vcStartTimer();
+  // Glare: both sides offered at once (e.g. the same account signed in on two
+  // devices is host on both). Resolve deterministically - the side whose
+  // sessionId sorts lower keeps its offer, the other rolls back and answers.
+  if (peer.pc.signalingState === "have-local-offer") {
+    if (String(msg.fromId) < String(vcState.sessionId || "")) return;
+    try { await peer.pc.setLocalDescription({ type: "rollback" }); } catch(e) {}
+  }
+  try {
+    await peer.pc.setRemoteDescription(new RTCSessionDescription(msg.offer));
+    peer.remoteSet = true;
+    for (const c of peer.pendingIce) { try { await peer.pc.addIceCandidate(new RTCIceCandidate(c)); } catch(e) {} }
+    peer.pendingIce = [];
+    const answer = await peer.pc.createAnswer();
+    await peer.pc.setLocalDescription(answer);
+    vcSend({ type: "answer", targetId: msg.fromId, answer: { type: peer.pc.localDescription.type, sdp: peer.pc.localDescription.sdp } });
+    vcStartTimer();
+  } catch(e) { console.log("vc offer error:", e && e.message); }
 }
 
 async function vcHandleAnswer(msg) {
   if (!vcState) return;
   const peer = vcState.peers.get(msg.fromId);
-  if (!peer || peer.pc.signalingState === "stable") return;
-  await peer.pc.setRemoteDescription(new RTCSessionDescription(msg.answer));
-  peer.remoteSet = true;
-  for (const c of peer.pendingIce) { try { await peer.pc.addIceCandidate(new RTCIceCandidate(c)); } catch(e) {} }
-  peer.pendingIce = [];
+  if (!peer || peer.pc.connectionState === "closed" || peer.pc.signalingState !== "have-local-offer") return;
+  try {
+    await peer.pc.setRemoteDescription(new RTCSessionDescription(msg.answer));
+    peer.remoteSet = true;
+    for (const c of peer.pendingIce) { try { await peer.pc.addIceCandidate(new RTCIceCandidate(c)); } catch(e) {} }
+    peer.pendingIce = [];
+  } catch(e) { console.log("vc answer error:", e && e.message); }
 }
 
 async function vcHandleIce(msg) {
@@ -8330,9 +8382,12 @@ async function vcHandleIce(msg) {
 }
 
 function vcStartTimer() {
-  if (!vcState || vcState.timer) return;
-  vcState.startedAt = Date.now();
+  if (!vcState) return;
+  // Clear the "connecting..." status even when the timer is already running
+  // (after a reconnect the handshake completes but the old timer persists).
   setVcStatus("");
+  if (vcState.timer) return;
+  vcState.startedAt = Date.now();
   const el = document.getElementById("vcTimer");
   vcState.timer = setInterval(function() {
     const s = Math.floor((Date.now() - vcState.startedAt) / 1000);
@@ -8393,6 +8448,7 @@ function vcPagehide() { try { vcSend({ type: "leave" }); } catch(e) {} }
 function vcallCleanup() {
   if (!vcState) return;
   try { if (vcState.timer) clearInterval(vcState.timer); } catch(e) {}
+  try { if (vcState.pingTimer) clearInterval(vcState.pingTimer); } catch(e) {}
   vcState.peers.forEach(function(peer) { try { peer.pc.close(); } catch(e) {} });
   vcState.peers.clear();
   if (vcState.localStream) vcState.localStream.getTracks().forEach(function(t) { try { t.stop(); } catch(e) {} });
