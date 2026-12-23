@@ -8113,9 +8113,9 @@ const VC_IC = {
   speaker: '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z" fill="currentColor" stroke="none"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>',
   speakerOff: '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z" fill="currentColor" stroke="none"/><line x1="17" y1="9" x2="23" y2="15"/><line x1="23" y1="9" x2="17" y2="15"/></svg>',
   end: '<svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor" stroke="none" style="transform:rotate(135deg)"><path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.02-.24c1.12.37 2.33.57 3.57.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.24.2 2.45.57 3.57a1 1 0 0 1-.25 1.02l-2.2 2.2z"/></svg>',
-  mic: '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3" fill="currentColor" stroke="none"/><path d="M5 10v1a7 7 0 0 0 14 0v-1"/><line x1="12" y1="18" x2="12" y2="22"/></svg>',
-  micOff: '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="2" y1="2" x2="22" y2="22"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V5a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/><line x1="12" y1="19" x2="12" y2="23"/></svg>',
-  link: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>'
+  mic: '<svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor" stroke="none"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.91-3c-.49 0-.9.36-.98.85C16.52 14.2 14.47 16 12 16s-4.52-1.8-4.93-4.15c-.08-.49-.49-.85-.98-.85-.61 0-1.09.54-1 1.14.49 3 2.89 5.35 5.91 5.78V20c0 .55.45 1 1 1s1-.45 1-1v-2.08c3.02-.43 5.42-2.78 5.91-5.78.1-.6-.39-1.14-1-1.14z"/></svg>',
+  micOff: '<svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor" stroke="none"><path d="M19 11h-1.7c0 .74-.16 1.43-.43 2.05l1.23 1.23c.56-.98.9-2.09.9-3.28zm-4.02.17c0-.06.02-.11.02-.17V5c0-1.66-1.34-3-3-3S9 3.34 9 5v.18l5.98 5.99zM4.27 3L3 4.27l6.01 6.01V11c0 1.66 1.33 3 2.99 3 .22 0 .44-.03.65-.08l1.66 1.66c-.71.33-1.5.53-2.31.53-2.76 0-5.3-2.1-5.3-5.1H5c0 3.41 2.72 6.23 6 6.72V21h2v-2.28c.91-.13 1.77-.45 2.54-.9L19.73 21 21 19.73 4.27 3z"/></svg>',
+  link: '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>'
 };
 
 function renderVcall(params) {
@@ -8128,12 +8128,12 @@ function renderVcall(params) {
     '.vc-circle{width:76px;height:76px;min-width:76px;border-radius:50%;border:0;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}' +
     '.vc-label{margin-top:8px;color:#ffffff;font-size:13.5px;font-weight:600;font-family:inherit;text-shadow:0 1px 4px rgba(0,0,0,.25)}</style>' +
     '<div id="vcRoot" dir="ltr">' +
+    '<button type="button" id="vcCopyBtn" onclick="vcCopyInvite()" title="' + (i18n.lang === "fa" ? "کپی لینک دعوت" : "Copy invite link") + '" style="position:absolute;top:calc(16px + env(safe-area-inset-top,0px));left:16px;width:46px;height:46px;border-radius:50%;border:0;background:rgba(255,255,255,.22);color:#ffffff;display:flex;align-items:center;justify-content:center;cursor:pointer;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);box-shadow:0 2px 10px rgba(0,0,0,.15)">' + VC_IC.link + '</button>' +
     '<div style="margin-top:14vh;display:flex;flex-direction:column;align-items:center">' +
     cloudSvg +
     '<div id="vcName" style="margin-top:14px;color:#ffffff;font-size:24px;font-weight:700;text-shadow:0 1px 6px rgba(0,0,0,.25)">' + esc(params.peerName || "") + '</div>' +
     '<div id="vcTimer" style="margin-top:6px;color:#ffffff;font-size:17px;font-weight:600;opacity:.95;letter-spacing:2px;direction:ltr">00:00</div>' +
     '<div id="vcStatus" style="margin-top:4px;color:rgba(255,255,255,.85);font-size:13px">' + (i18n.lang === "fa" ? "در حال برقراری تماس..." : "Connecting...") + '</div>' +
-    '<button type="button" id="vcCopyBtn" onclick="vcCopyInvite()" style="margin-top:16px;display:inline-flex;align-items:center;gap:8px;border:0;border-radius:999px;padding:9px 18px;background:rgba(255,255,255,.22);color:#ffffff;font-size:13px;font-weight:700;font-family:inherit;cursor:pointer">' + VC_IC.link + (i18n.lang === "fa" ? "کپی لینک دعوت" : "Copy invite link") + '</button>' +
     '</div>' +
     '<div style="flex:1"></div>' +
     '<div style="display:flex;justify-content:center;align-items:flex-start;gap:44px;margin-bottom:calc(30px + env(safe-area-inset-bottom,0px))">' +
@@ -8278,13 +8278,10 @@ async function vcCreatePeer(guestId, name, initiator) {
   };
   if (initiator) {
     try {
+      // Low-latency path: send the offer IMMEDIATELY and trickle ICE
+      // candidates as they are found (no waiting for full gathering).
       const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: false });
       await pc.setLocalDescription(offer);
-      await new Promise(function(res) {
-        if (pc.iceGatheringState === "complete") return res();
-        const t = setTimeout(res, 1200);
-        pc.addEventListener("icegatheringstatechange", function() { if (pc.iceGatheringState === "complete") { clearTimeout(t); res(); } });
-      });
       vcSend({ type: "offer", targetId: guestId, offer: { type: pc.localDescription.type, sdp: pc.localDescription.sdp } });
     } catch(e) { console.log("vc offer failed:", e && e.message); }
   }
