@@ -8123,9 +8123,10 @@ const VC_IC = {
 };
 
 function renderVcall(params) {
-  const cloudSvg = '<svg viewBox="0 0 200 130" width="190" height="124" style="filter:drop-shadow(0 10px 24px rgba(0,0,0,.22))">' +
-    '<g fill="#ffffff"><ellipse cx="58" cy="86" rx="40" ry="31"/><ellipse cx="100" cy="60" rx="44" ry="40"/><ellipse cx="142" cy="86" rx="42" ry="33"/><rect x="52" y="84" width="96" height="32" rx="16"/></g>' +
-    '<ellipse cx="88" cy="58" rx="7.5" ry="11" fill="#1c1c1c"/><ellipse cx="118" cy="58" rx="7.5" ry="11" fill="#1c1c1c"/></svg>';
+  // Call avatar: person silhouette inside a frosted glass circle - like real
+  // dialer apps, instead of the old cloud doodle.
+  const avatarSvg = '<div style="width:128px;height:128px;border-radius:50%;background:rgba(255,255,255,.20);border:1px solid rgba(255,255,255,.38);display:flex;align-items:center;justify-content:center;box-shadow:0 12px 36px rgba(0,0,0,.24);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)">' +
+    '<svg viewBox="0 0 24 24" width="72" height="72" fill="#ffffff"><circle cx="12" cy="8" r="4.4"/><path d="M12 14.2c-4.6 0-8.4 2.34-8.4 5.24V21h16.8v-1.56c0-2.9-3.8-5.24-8.4-5.24z"/></svg></div>';
   const muteIc = VC_IC.mic;
   return '<style>@keyframes vcUp{from{transform:translateY(40px);opacity:0}to{transform:translateY(0);opacity:1}}' +
     '#vcRoot{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;align-items:center;background:radial-gradient(130% 100% at 50% 22%, #67a3de 0%, #4080c5 55%, #2a5e9c 100%);font-family:inherit}' +
@@ -8134,13 +8135,13 @@ function renderVcall(params) {
     '<div id="vcRoot" dir="ltr">' +
     '<button type="button" id="vcCopyBtn" onclick="vcCopyInvite()" title="' + (i18n.lang === "fa" ? "کپی لینک دعوت" : "Copy invite link") + '" style="position:absolute;top:calc(16px + env(safe-area-inset-top,0px));left:16px;width:46px;height:46px;border-radius:50%;border:0;background:rgba(255,255,255,.22);color:#ffffff;display:flex;align-items:center;justify-content:center;cursor:pointer;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);box-shadow:0 2px 10px rgba(0,0,0,.15)">' + VC_IC.link + '</button>' +
     '<div style="margin-top:14vh;display:flex;flex-direction:column;align-items:center">' +
-    cloudSvg +
+    avatarSvg +
     '<div id="vcName" style="margin-top:14px;color:#ffffff;font-size:24px;font-weight:700;text-shadow:0 1px 6px rgba(0,0,0,.25)">' + esc(params.peerName || "") + '</div>' +
     '<div id="vcTimer" style="margin-top:6px;color:#ffffff;font-size:17px;font-weight:600;opacity:.95;letter-spacing:2px;direction:ltr">00:00</div>' +
     '<div id="vcStatus" style="margin-top:4px;color:rgba(255,255,255,.85);font-size:13px">' + (i18n.lang === "fa" ? "در حال برقراری تماس..." : "Connecting...") + '</div>' +
     '</div>' +
     '<div style="flex:1"></div>' +
-    '<div style="display:flex;justify-content:center;align-items:center;gap:16px;padding:28px 16px 26px;margin:0 14px calc(26px + env(safe-area-inset-bottom,0px));background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.32);border-radius:54px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 10px 34px rgba(0,0,0,.20)">' +
+    '<div style="display:flex;justify-content:center;align-items:center;gap:12px;padding:34px 12px 32px;margin:0 14px calc(26px + env(safe-area-inset-bottom,0px));background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.32);border-radius:58px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 10px 34px rgba(0,0,0,.20)">' +
     '<button type="button" class="vc-circle" id="vcSpeakerBtn" onclick="vcToggleSpeaker()" style="background:#ffffff;color:#1f2d3d">' + VC_IC.speaker + '</button>' +
     '<button type="button" class="vc-circle" id="vcEndBtn" onclick="vcEnd(true)" style="background:#e53935;color:#ffffff">' + VC_IC.end + '</button>' +
     '<button type="button" class="vc-circle" id="vcMuteBtn" onclick="vcToggleMute()" style="background:rgba(255,255,255,.28);color:#ffffff">' + muteIc + '</button>' +
@@ -8226,7 +8227,11 @@ async function vcallHandleMsg(msg) {
       if (typeof msg.isHost === "boolean") vcState.isHost = msg.isHost;
       const others = msg.participants || [];
       if (others.length) setVcName(others[0].name);
-      setVcStatus(i18n.lang === "fa" ? "در حال اتصال..." : "Connecting...");
+      // Alone in the call is NOT "connecting" - the socket is fine, we are
+      // simply waiting for the other person to arrive.
+      setVcStatus(others.length ?
+        (i18n.lang === "fa" ? "در حال اتصال..." : "Connecting...") :
+        (i18n.lang === "fa" ? "در انتظار ورود طرف مقابل..." : "Waiting for the other person..."));
       for (const o of others) {
         // Only the HOST proactively offers (no glare/double-offer race);
         // the guest registers a passive peer and answers the host's offer.
