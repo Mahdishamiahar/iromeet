@@ -8202,7 +8202,9 @@ async function vcallHandleMsg(msg) {
       if (others.length) setVcName(others[0].name);
       setVcStatus(i18n.lang === "fa" ? "در حال اتصال..." : "Connecting...");
       for (const o of others) {
-        if (!vcState.peers.has(o.guestId)) await vcCreatePeer(o.guestId, o.name, true);
+        // Only the HOST proactively offers (no glare/double-offer race);
+        // the guest registers a passive peer and answers the host's offer.
+        if (!vcState.peers.has(o.guestId)) await vcCreatePeer(o.guestId, o.name, vcState.isHost);
       }
       break;
     }
