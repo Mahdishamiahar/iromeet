@@ -8130,7 +8130,7 @@ function renderVcall(params) {
   return '<style>@keyframes vcUp{from{transform:translateY(40px);opacity:0}to{transform:translateY(0);opacity:1}}' +
     '#vcRoot{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;align-items:center;background:radial-gradient(130% 100% at 50% 22%, #67a3de 0%, #4080c5 55%, #2a5e9c 100%);font-family:inherit}' +
     '.vc-circle{width:76px;height:76px;min-width:76px;border-radius:50%;border:0;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}' +
-    '.vc-label{margin-top:8px;color:#ffffff;font-size:13.5px;font-weight:600;font-family:inherit;text-shadow:0 1px 4px rgba(0,0,0,.25)}</style>' +
+    </style>' +
     '<div id="vcRoot" dir="ltr">' +
     '<button type="button" id="vcCopyBtn" onclick="vcCopyInvite()" title="' + (i18n.lang === "fa" ? "کپی لینک دعوت" : "Copy invite link") + '" style="position:absolute;top:calc(16px + env(safe-area-inset-top,0px));left:16px;width:46px;height:46px;border-radius:50%;border:0;background:rgba(255,255,255,.22);color:#ffffff;display:flex;align-items:center;justify-content:center;cursor:pointer;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);box-shadow:0 2px 10px rgba(0,0,0,.15)">' + VC_IC.link + '</button>' +
     '<div style="margin-top:14vh;display:flex;flex-direction:column;align-items:center">' +
@@ -8140,10 +8140,10 @@ function renderVcall(params) {
     '<div id="vcStatus" style="margin-top:4px;color:rgba(255,255,255,.85);font-size:13px">' + (i18n.lang === "fa" ? "در حال برقراری تماس..." : "Connecting...") + '</div>' +
     '</div>' +
     '<div style="flex:1"></div>' +
-    '<div style="display:flex;justify-content:center;align-items:center;gap:24px;padding:14px 24px 12px;margin:0 14px calc(26px + env(safe-area-inset-bottom,0px));background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.32);border-radius:46px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 10px 34px rgba(0,0,0,.20)">' +
-    '<div style="display:flex;flex-direction:column;align-items:center"><button type="button" class="vc-circle" id="vcSpeakerBtn" onclick="vcToggleSpeaker()" style="background:#ffffff;color:#1f2d3d">' + VC_IC.speaker + '</button><span class="vc-label">Speaker</span></div>' +
-    '<div style="display:flex;flex-direction:column;align-items:center"><button type="button" class="vc-circle" id="vcEndBtn" onclick="vcEnd(true)" style="background:#e53935;color:#ffffff">' + VC_IC.end + '</button><span class="vc-label">End</span></div>' +
-    '<div style="display:flex;flex-direction:column;align-items:center"><button type="button" class="vc-circle" id="vcMuteBtn" onclick="vcToggleMute()" style="background:rgba(255,255,255,.28);color:#ffffff">' + muteIc + '</button><span class="vc-label">Mute</span></div>' +
+    '<div style="display:flex;justify-content:center;align-items:center;gap:16px;padding:28px 16px 26px;margin:0 14px calc(26px + env(safe-area-inset-bottom,0px));background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.32);border-radius:54px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 10px 34px rgba(0,0,0,.20)">' +
+    '<button type="button" class="vc-circle" id="vcSpeakerBtn" onclick="vcToggleSpeaker()" style="background:#ffffff;color:#1f2d3d">' + VC_IC.speaker + '</button>' +
+    '<button type="button" class="vc-circle" id="vcEndBtn" onclick="vcEnd(true)" style="background:#e53935;color:#ffffff">' + VC_IC.end + '</button>' +
+    '<button type="button" class="vc-circle" id="vcMuteBtn" onclick="vcToggleMute()" style="background:rgba(255,255,255,.28);color:#ffffff">' + muteIc + '</button>' +
     '</div>' +
     '<audio id="vcAudio" autoplay playsinline style="display:none"></audio>' +
     '</div>';
@@ -8163,7 +8163,19 @@ async function initVcall(params) {
   setVcName(params.peerName || "");
   // mic only - no video on a voice call
   try {
-    vcState.localStream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints(), video: false });
+    // Voice-call mic profile: the optional extras (voiceIsolation, fixed
+    // sampleRate/sampleSize, echoCancellationType) trigger harsh crackling
+    // ("khosh-khosh") under speech on several phones - drop them here and let
+    // the platform's default processing chain run.
+    const vcAudioC = audioConstraints();
+    delete vcAudioC.voiceIsolation; delete vcAudioC.sampleRate; delete vcAudioC.sampleSize; delete vcAudioC.echoCancellationType;
+    vcState.localStream = await navigator.mediaDevices.getUserMedia({ audio: vcAudioC, video: false });
+    // Some devices silently ignore the soft getUserMedia constraints - force
+    // the echo canceller, noise suppressor and AGC on afterwards. Without them
+    // the loudspeaker leaks back into the mic and the far end hears crackle.
+    vcState.localStream.getAudioTracks().forEach(function(t) {
+      if (t.applyConstraints) t.applyConstraints({ echoCancellation: true, noiseSuppression: true, autoGainControl: true }).catch(function() {});
+    });
   } catch(e) {
     setVcStatus(i18n.lang === "fa" ? "دسترسی به میکروفن داده نشد" : "Microphone permission denied");
   }
