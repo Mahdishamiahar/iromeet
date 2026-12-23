@@ -8130,7 +8130,7 @@ function renderVcall(params) {
   return '<style>@keyframes vcUp{from{transform:translateY(40px);opacity:0}to{transform:translateY(0);opacity:1}}' +
     '#vcRoot{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;align-items:center;background:radial-gradient(130% 100% at 50% 22%, #67a3de 0%, #4080c5 55%, #2a5e9c 100%);font-family:inherit}' +
     '.vc-circle{width:76px;height:76px;min-width:76px;border-radius:50%;border:0;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}' +
-    </style>' +
+    '</style>' +
     '<div id="vcRoot" dir="ltr">' +
     '<button type="button" id="vcCopyBtn" onclick="vcCopyInvite()" title="' + (i18n.lang === "fa" ? "کپی لینک دعوت" : "Copy invite link") + '" style="position:absolute;top:calc(16px + env(safe-area-inset-top,0px));left:16px;width:46px;height:46px;border-radius:50%;border:0;background:rgba(255,255,255,.22);color:#ffffff;display:flex;align-items:center;justify-content:center;cursor:pointer;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);box-shadow:0 2px 10px rgba(0,0,0,.15)">' + VC_IC.link + '</button>' +
     '<div style="margin-top:14vh;display:flex;flex-direction:column;align-items:center">' +
