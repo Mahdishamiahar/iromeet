@@ -8141,10 +8141,10 @@ function renderVcall(params) {
     '<div id="vcStatus" style="margin-top:4px;color:rgba(255,255,255,.85);font-size:13px">' + (i18n.lang === "fa" ? "در حال برقراری تماس..." : "Connecting...") + '</div>' +
     '</div>' +
     '<div style="flex:1"></div>' +
-    '<div style="display:flex;justify-content:center;align-items:center;gap:10px;padding:40px 5px 38px;margin:0 14px calc(26px + env(safe-area-inset-bottom,0px));background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.32);border-radius:58px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 10px 34px rgba(0,0,0,.20)">' +
+    '<div style="display:flex;justify-content:center;align-items:center;justify-content:space-between;gap:12px;width:calc(100% - 56px);max-width:372px;box-sizing:border-box;padding:11px 22px;margin:0 14px calc(26px + env(safe-area-inset-bottom,0px));background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.32);border-radius:100px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 10px 34px rgba(0,0,0,.20)">' +
     '<button type="button" class="vc-circle" id="vcSpeakerBtn" onclick="vcToggleSpeaker()" style="background:#ffffff;color:#1f2d3d">' + VC_IC.speaker + '</button>' +
     '<button type="button" class="vc-circle" id="vcEndBtn" onclick="vcEnd(true)" style="background:#e53935;color:#ffffff">' + VC_IC.end + '</button>' +
-    '<button type="button" class="vc-circle" id="vcMuteBtn" onclick="vcToggleMute()" style="background:rgba(255,255,255,.28);color:#ffffff">' + muteIc + '</button>' +
+    '<button type="button" class="vc-circle" id="vcMuteBtn" onclick="vcToggleMute()" style="background:rgba(255,255,255,.35);color:#ffffff">' + muteIc + '</button>' +
     '</div>' +
     '<audio id="vcAudio" autoplay playsinline style="display:none"></audio>' +
     '</div>';
@@ -8562,6 +8562,21 @@ async function init() {
     const r = await API.req("/api/user/profile");
     if (r.ok) currentUser = r.user;
     else API.setToken("");
+  }
+  // Voice-call invite deep link (?vcall=CODE): handle HERE, before the first
+  // render. The old render-time path (attachEvents) raced against the boot
+  // sequence and some guests landed on the home page instead of the call.
+  const vcDeep = (new URLSearchParams(location.search).get("vcall") || "").toUpperCase().split("-").join("").slice(0, 8);
+  if (vcDeep) {
+    window.__deepLinked = true;
+    try { history.replaceState(null, "", "/"); } catch (e) {}
+    if (isAndroidDevice()) {
+      toast(i18n.lang === "fa" ? "موقتا در اندروید غیرفعال است" : "Temporarily disabled on Android");
+    } else {
+      navigate("vcall", { roomId: vcDeep, isHost: false });
+      startPresence();
+      return;
+    }
   }
   // Direct admin-panel link: https://irovanai.cv/#admin
   if (pendingPage === "admin") {
