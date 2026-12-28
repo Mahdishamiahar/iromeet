@@ -101,6 +101,17 @@ public class MainActivity extends Activity {
     String pendingToken;
     boolean tokenInjected;
 
+    // v3.37: "still loading" watchdog state + deferred first-run prompts. The
+    // web app calls AndroidIromeet.appReady() right after its first render; if
+    // that has not happened 15 s after a load started, the native recovery card
+    // replaces the blank screen (store reviewers read an endless loader as a
+    // broken app — this is what got v3.33 rejected on Cafe Bazaar).
+    volatile boolean webReady;
+    Runnable webWatchdog;
+    int loadTries;
+    boolean firstRunDone;
+    boolean beaconSentReady, beaconSentTimeout;
+
     // File uploads from the WebView: <input type="file"> only works when the
     // WebChromeClient implements onShowFileChooser and the result is relayed
     // back from onActivityResult. Without this every upload button (avatar,
@@ -150,12 +161,16 @@ public class MainActivity extends Activity {
         inst = this;
         // no white flash on launch / page loads — dark background everywhere
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xFF0F172A));
-        createChannels();
+        try { createChannels(); } catch (Throwable t) {}
         registerTelecom();
-        requestNeededPerms();
+        // v3.37: runtime permissions and the battery prompt now run AFTER the page
+        // has rendered (onWebReady) — a fresh install sees the app first, not dialogs
 
         web = new WebView(this);
         WebSettings s = web.getSettings();
+        // v3.37: identify the app to the server, which then serves the real page
+        // directly (no protected loader) and knows the version for diagnostics
+        try { s.setUserAgentString(s.getUserAgentString() + " IromeetApp/" + appVersionCode()); } catch (Exception e) {}
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(true);
@@ -196,6 +211,11 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public void onPageStarted(WebView v, String u, android.graphics.Bitmap icon) {
+                loadStarted(); // v3.37: (re-)arm the "still loading" watchdog
+            }
+
+            @Override
             public void onPageFinished(WebView v, String u) {
                 if (loadFailCard != null) loadFailCard.setVisibility(View.GONE);
                 // inject the Google sign-in token into the app's local storage
@@ -211,6 +231,7 @@ public class MainActivity extends Activity {
                 // main page could not load (no cache available) -> show the
                 // "turn the internet on" card
                 if (rq != null && rq.isForMainFrame()) {
+                    try { sendLaunchBeacon("error", er.getErrorCode() + " " + er.getDescription()); } catch (Throwable t) {}
                     ui.postDelayed(new Runnable() { public void run() {
                         if (!isOnline() && offlineCard != null) {
                             offlineCard.setVisibility(View.VISIBLE);
@@ -284,8 +305,7 @@ public class MainActivity extends Activity {
         catch (Exception e) { try { startForegroundService(new Intent(this, AdPushService.class)); } catch (Exception e2) {} }
         // offline broadcast poll: keeps working even when the app is closed
         // (internet on) — see LivePollReceiver
-        LivePollReceiver.scheduleNext(this);
-        maybeBatteryPrompt();
+        try { LivePollReceiver.scheduleNext(this); } catch (Throwable t) {}
         if (!isOnline()) applyOfflineMode(); // cache mode BEFORE the first load
 
         String url = getIntent() != null ? getIntent().getStringExtra(EXTRA_URL) : null;
@@ -293,7 +313,7 @@ public class MainActivity extends Activity {
         if (dd != null && "irovan".equals(dd.getScheme())) {
             handleGoogleReturn(dd.toString()); // Google sign-in return
         } else {
-            web.loadUrl(url != null && url.startsWith("http") ? url : URL_HOME);
+            loadAppUrl(url != null && url.startsWith("http") ? url : URL_HOME);
         }
 
         // store-flavor hook: the Bazaar build runs the bazaarUpdater check here,
@@ -313,7 +333,7 @@ public class MainActivity extends Activity {
         String url = it.getStringExtra(EXTRA_URL);
         if (url != null && url.startsWith("http")) {
             IncomingCallActivity.dismissRinging();
-            web.loadUrl(url);
+            loadAppUrl(url);
         }
     }
 
@@ -531,7 +551,7 @@ public class MainActivity extends Activity {
             if (t == null || t.isEmpty()) return;
             pendingToken = t;
             tokenInjected = false;
-            web.loadUrl(URL_HOME);
+            loadAppUrl(URL_HOME);
         } catch (Exception e) {}
     }
 
@@ -541,7 +561,7 @@ public class MainActivity extends Activity {
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             MainActivity.this.startActivity(i);
         } catch (Exception e) {
-            try { web.loadUrl(linkUrl); } catch (Exception e2) {}
+            loadAppUrl(linkUrl);
         }
     }
 
@@ -885,7 +905,10 @@ public class MainActivity extends Activity {
         if (offlineCard.getVisibility() == View.VISIBLE) return; // offline card has priority
         loadFailCard.setVisibility(View.VISIBLE);
         if (loadFailAuto == null) loadFailAuto = new Runnable() { public void run() {
-            if (loadFailCard != null && loadFailCard.getVisibility() == View.VISIBLE) {
+            // v3.37: at most 3 automatic reloads in a row; then the button is the way
+            if (loadTries < 3 && loadFailCard != null && loadFailCard.getVisibility() == View.VISIBLE) {
+                loadTries++;
+                loadStarted();
                 try { web.reload(); } catch (Exception e) {}
             }
         }};
@@ -894,6 +917,7 @@ public class MainActivity extends Activity {
     }
 
     void retryLoad() {
+        loadTries = 0;
         if (loadFailCard != null) loadFailCard.setVisibility(View.GONE);
         if (loadFailAuto != null) ui.removeCallbacks(loadFailAuto);
         if (!isOnline()) {
@@ -901,6 +925,83 @@ public class MainActivity extends Activity {
             return;
         }
         try { web.reload(); } catch (Exception e) {}
+    }
+
+    // ---- v3.37: load orchestration ---------------------------------------------
+    int appVersionCode() {
+        try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionCode; }
+        catch (Exception e) { return 0; }
+    }
+
+    /** Every navigation of the app page goes through here: the URL plus the app
+     *  marker header (the server also recognises our User-Agent suffix). */
+    void loadAppUrl(String url) {
+        loadTries++;
+        loadStarted();
+        try {
+            java.util.Map<String, String> h = new java.util.HashMap<String, String>();
+            h.put("X-Iromeet-App", String.valueOf(appVersionCode()));
+            web.loadUrl(url, h);
+        } catch (Exception e) {
+            try { web.loadUrl(url); } catch (Exception e2) {}
+        }
+    }
+
+    /** Called when a page load starts: the page has 15 s to signal appReady(). */
+    void loadStarted() {
+        webReady = false;
+        if (webWatchdog == null) webWatchdog = new Runnable() { public void run() {
+            if (isFinishing() || webReady) return;
+            if (offlineCard != null && offlineCard.getVisibility() == View.VISIBLE) return; // offline card has priority
+            sendLaunchBeacon("timeout", "");
+            showLoadFailCard();
+        }};
+        ui.removeCallbacks(webWatchdog);
+        ui.postDelayed(webWatchdog, 15000);
+    }
+
+    /** The web app rendered: cancel the watchdog, then run the first-run prompts. */
+    void onWebReady() {
+        webReady = true;
+        loadTries = 0;
+        if (webWatchdog != null) ui.removeCallbacks(webWatchdog);
+        if (loadFailCard != null) loadFailCard.setVisibility(View.GONE);
+        sendLaunchBeacon("ready", "");
+        if (firstRunDone) return;
+        firstRunDone = true;
+        ui.postDelayed(new Runnable() { public void run() {
+            if (isFinishing()) return;
+            try { requestNeededPerms(); } catch (Throwable t) {}
+        }}, 1200);
+        ui.postDelayed(new Runnable() { public void run() {
+            if (isFinishing()) return;
+            try { maybeBatteryPrompt(); } catch (Throwable t) {}
+        }}, 4000);
+    }
+
+    /** Diagnostic ping (GET /api/app-launch) so a failed launch on a store
+     *  reviewer's device leaves a trace the admin can read. Fire-and-forget,
+     *  off the main thread, at most one "ready" and one "timeout" per process. */
+    void sendLaunchBeacon(final String stage, final String err) {
+        if ("ready".equals(stage)) { if (beaconSentReady) return; beaconSentReady = true; }
+        if ("timeout".equals(stage)) { if (beaconSentTimeout) return; beaconSentTimeout = true; }
+        new Thread(new Runnable() { public void run() {
+            try {
+                StringBuilder q = new StringBuilder(URL_HOME).append("/api/app-launch")
+                        .append("?stage=").append(java.net.URLEncoder.encode(stage, "UTF-8"))
+                        .append("&v=").append(appVersionCode())
+                        .append("&model=").append(java.net.URLEncoder.encode(String.valueOf(Build.MODEL), "UTF-8"))
+                        .append("&os=").append(java.net.URLEncoder.encode(String.valueOf(Build.VERSION.RELEASE), "UTF-8"))
+                        .append("&sdk=").append(Build.VERSION.SDK_INT)
+                        .append("&err=").append(java.net.URLEncoder.encode(String.valueOf(err), "UTF-8"));
+                java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(q.toString()).openConnection();
+                c.setConnectTimeout(8000);
+                c.setReadTimeout(8000);
+                c.setRequestProperty("X-Iromeet-App", String.valueOf(appVersionCode()));
+                c.getResponseCode();
+                c.disconnect();
+            } catch (Throwable t) {}
+        }}, "launch-beacon").start();
     }
 
     void onRetry() {
@@ -1154,6 +1255,13 @@ public class MainActivity extends Activity {
             }});
         }
 
+        // v3.37: the web app calls this right after its first render — cancels the
+        // native "still loading" watchdog and runs the deferred first-run prompts
+        @JavascriptInterface
+        public void appReady() {
+            ui.post(new Runnable() { public void run() { onWebReady(); }});
+        }
+
         @JavascriptInterface
         public void loadFail() {
             ui.post(new Runnable() { public void run() { showLoadFailCard(); }});
@@ -1176,7 +1284,7 @@ public class MainActivity extends Activity {
         public void openInApp(final String url) {
             ui.post(new Runnable() { public void run() {
                 // load a link INSIDE the app instead of leaving iromeet
-                try { web.loadUrl(url); } catch (Exception e) {
+                try { loadAppUrl(url); } catch (Exception e) {
                     try { openExternal(url); } catch (Exception e2) {}
                 }
             }});
@@ -1216,7 +1324,7 @@ public class MainActivity extends Activity {
                     i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     MainActivity.this.startActivity(i);
                 } catch (Exception e) {
-                    try { web.loadUrl(url); } catch (Exception e2) {}
+                    try { loadAppUrl(url); } catch (Exception e2) {}
                 }
             }});
         }
