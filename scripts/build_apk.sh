@@ -205,7 +205,6 @@ PYEOF
   # key the APK is signed with the current key only.
   OLD_KS=${OLD_KS:-$HERE/../signing/iromeet-signing-old.keystore}
   LINEAGE=$HERE/../signing/iromeet-lineage.bin
-  LINEAGE_ARGS=""
   if [ -f "$OLD_KS" ]; then
     echo "== key rotation lineage (old key -> current key) =="
     keytool -list -v -keystore "$OLD_KS" -storepass iromeet2026 -alias iromeet 2>/dev/null | grep "SHA256:" | head -1
@@ -214,16 +213,28 @@ PYEOF
         --ks-pass pass:iromeet2026 --key-pass pass:iromeet2026 \
       --new-signer --ks "$KS" --ks-key-alias iromeet \
         --ks-pass pass:iromeet2026 --key-pass pass:iromeet2026
-    LINEAGE_ARGS="--lineage $LINEAGE --oldest-signer --ks $OLD_KS --ks-key-alias iromeet --ks-pass pass:iromeet2026 --key-pass pass:iromeet2026"
+    LINEAGE_OK=1
+  else
+    LINEAGE_OK=0
   fi
 
   echo "== sign =="
   APK_OUT=$HERE/../build/iromeet-v$VER-$STORE.apk
-  # shellcheck disable=SC2086
-  "$BT/apksigner" sign --ks "$KS" --ks-key-alias iromeet \
-    --ks-pass pass:iromeet2026 --key-pass pass:iromeet2026 \
-    $LINEAGE_ARGS \
-    --out "$APK_OUT" "$OUT/aligned.apk"
+  if [ "$LINEAGE_OK" = "1" ]; then
+    # Two signers, oldest first: v1 (JAR) is signed with the old key so the
+    # store's stored certificate still matches; v2/v3 use the current key with
+    # the lineage attached.
+    "$BT/apksigner" sign --lineage "$LINEAGE" \
+      --ks "$OLD_KS" --ks-key-alias iromeet \
+        --ks-pass pass:iromeet2026 --key-pass pass:iromeet2026 \
+      --next-signer --ks "$KS" --ks-key-alias iromeet \
+        --ks-pass pass:iromeet2026 --key-pass pass:iromeet2026 \
+      --out "$APK_OUT" "$OUT/aligned.apk"
+  else
+    "$BT/apksigner" sign --ks "$KS" --ks-key-alias iromeet \
+      --ks-pass pass:iromeet2026 --key-pass pass:iromeet2026 \
+      --out "$APK_OUT" "$OUT/aligned.apk"
+  fi
 
   "$BT/apksigner" verify --verbose --print-certs "$APK_OUT" | head -24
   echo "BUILD_OK($STORE): $APK_OUT"
