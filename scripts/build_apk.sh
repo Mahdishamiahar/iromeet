@@ -224,7 +224,7 @@ PYEOF
     # Two signers, oldest first: v1 (JAR) is signed with the old key so the
     # store's stored certificate still matches; v2/v3 use the current key with
     # the lineage attached.
-    "$BT/apksigner" sign --lineage "$LINEAGE" \
+    "$BT/apksigner" sign --lineage "$LINEAGE" --v1-signing-enabled true \
       --ks "$OLD_KS" --ks-key-alias iromeet \
         --ks-pass pass:iromeet2026 --key-pass pass:iromeet2026 \
       --next-signer --ks "$KS" --ks-key-alias iromeet \
