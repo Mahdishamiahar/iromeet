@@ -3366,6 +3366,23 @@ input::placeholder { color: var(--text-light); font-weight: 400; }
 </style>
 </head>
 <body>
+<div id="ld" style="position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;background:#0d0d0d">
+  <div style="width:106px;height:106px;animation:_ldfloat 3.2s ease-in-out infinite">
+    <img src="/icon-512.png" width="106" height="106" alt="">
+  </div>
+  <div style="color:#dbe6f0;font-size:16px;font-weight:600;font-family:sans-serif;letter-spacing:.4px">Irovan Meet</div>
+  <div style="display:flex;gap:8px"><span style="width:9px;height:9px;border-radius:50%;background:#8fc9f6;animation:_ldb 1s ease-in-out infinite"></span><span style="width:9px;height:9px;border-radius:50%;background:#9bb6f2;animation:_ldb 1s ease-in-out .15s infinite"></span><span style="width:9px;height:9px;border-radius:50%;background:#a89bf4;animation:_ldb 1s ease-in-out .3s infinite"></span></div>
+</div>
+<style>@keyframes _ldfloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-12px)}}@keyframes _ldb{0%,100%{transform:translateY(0);opacity:.35}50%{transform:translateY(-8px);opacity:1}}</style>
+<script>
+(function(){
+  // Boot splash can NEVER stick: hidden by the app's first render (see
+  // window._hideBootSplash in render()) plus this hard 4 s cap. The markup
+  // ships inside the already-delivered page, so no network step can block it.
+  var cap = setTimeout(function(){ var e = document.getElementById('ld'); if (e) e.remove(); }, 4000);
+  window._hideBootSplash = function(){ clearTimeout(cap); var e = document.getElementById('ld'); if (e) e.remove(); };
+})();
+</script>
 <div id="app"></div>
 <div id="toast"></div>
 
@@ -3681,7 +3698,7 @@ function render(params = {}) {
   attachEvents();
   // v3.37: tell the APK shell the page has rendered — cancels its "still
   // loading" watchdog and lets it run the deferred first-run prompts.
-  try { if (window.AndroidIromeet && window.AndroidIromeet.appReady) window.AndroidIromeet.appReady(); } catch (e) {}
+  try { if (window._hideBootSplash) window._hideBootSplash(); if (window.AndroidIromeet && window.AndroidIromeet.appReady) window.AndroidIromeet.appReady(); } catch (e) {}
 }
 
 // ==================== Header ====================
