@@ -214,7 +214,7 @@ PYEOF
         --ks-pass pass:iromeet2026 --key-pass pass:iromeet2026 \
       --new-signer --ks "$KS" --ks-key-alias iromeet \
         --ks-pass pass:iromeet2026 --key-pass pass:iromeet2026
-    LINEAGE_ARGS="--lineage $LINEAGE"
+    LINEAGE_ARGS="--lineage $LINEAGE --oldest-signer --ks $OLD_KS --ks-key-alias iromeet --ks-pass pass:iromeet2026 --key-pass pass:iromeet2026"
   fi
 
   echo "== sign =="
