@@ -50,10 +50,19 @@ jobs:
           mkdir -p signing   # the keystore file itself is gitignored
           echo "$KEYSTORE_BASE64" | base64 -d > signing/iromeet-signing.keystore
 
+      - name: Optional OLD_KEYSTORE_BASE64 (previous signing key -> key rotation lineage)
+        if: env.HAS_OLD_KEYSTORE == 'true'
+        env:
+          OLD_KEYSTORE_BASE64: ${{ secrets.OLD_KEYSTORE_BASE64 }}
+          HAS_OLD_KEYSTORE: ${{ secrets.OLD_KEYSTORE_BASE64 != '' }}
+        run: |
+          echo "$OLD_KEYSTORE_BASE64" | base64 -d > signing/iromeet-signing-old.keystore
+
       - name: Build both store flavors
         env:
           SDK: ${{ github.workspace }}/android-sdk
           KS: ${{ github.workspace }}/signing/iromeet-signing.keystore
+          OLD_KS: ${{ github.workspace }}/signing/iromeet-signing-old.keystore
           ECJ: ${{ github.workspace }}/scripts/ecj.jar
         run: |
           mkdir -p "$SDK"

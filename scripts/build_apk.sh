@@ -199,13 +199,33 @@ PYEOF
   fi
   keytool -list -v -keystore "$KS" -storepass iromeet2026 -alias iromeet 2>/dev/null | grep "SHA256:" | head -1
 
+  # Key rotation lineage: Myket's published build (v3.35) was signed with an
+  # earlier key. With that key available we build the old->current lineage and
+  # sign with it, so stores (and Android 9+) accept the update. Without the old
+  # key the APK is signed with the current key only.
+  OLD_KS=${OLD_KS:-$HERE/../signing/iromeet-signing-old.keystore}
+  LINEAGE=$HERE/../signing/iromeet-lineage.bin
+  LINEAGE_ARGS=""
+  if [ -f "$OLD_KS" ]; then
+    echo "== key rotation lineage (old key -> current key) =="
+    keytool -list -v -keystore "$OLD_KS" -storepass iromeet2026 -alias iromeet 2>/dev/null | grep "SHA256:" | head -1
+    "$BT/apksigner" rotate --out "$LINEAGE" \
+      --old-signer --ks "$OLD_KS" --ks-key-alias iromeet \
+        --ks-pass pass:iromeet2026 --key-pass pass:iromeet2026 \
+      --new-signer --ks "$KS" --ks-key-alias iromeet \
+        --ks-pass pass:iromeet2026 --key-pass pass:iromeet2026
+    LINEAGE_ARGS="--lineage $LINEAGE"
+  fi
+
   echo "== sign =="
   APK_OUT=$HERE/../build/iromeet-v$VER-$STORE.apk
+  # shellcheck disable=SC2086
   "$BT/apksigner" sign --ks "$KS" --ks-key-alias iromeet \
     --ks-pass pass:iromeet2026 --key-pass pass:iromeet2026 \
+    $LINEAGE_ARGS \
     --out "$APK_OUT" "$OUT/aligned.apk"
 
-  "$BT/apksigner" verify --print-certs "$APK_OUT" | head -5
+  "$BT/apksigner" verify --verbose --print-certs "$APK_OUT" | head -24
   echo "BUILD_OK($STORE): $APK_OUT"
 }
 
